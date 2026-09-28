@@ -7,9 +7,8 @@
 ```text
 webcam-potato/
 │
-├── apps/
-│   ├── backend/                 # FastAPI
-│   └── frontend/                # React + Vite
+├── backend/                     # FastAPI
+├── frontend/                    # React + Vite
 │
 ├── infrastructure/
 │   └── coturn/                  # TURN server
@@ -91,7 +90,7 @@ WebSocket
 Структура:
 
 ```text
-apps/frontend/
+frontend/
 │
 ├── src/
 │   │
@@ -215,7 +214,7 @@ Ruff
 Backend:
 
 ```text
-apps/backend/
+backend/
 │
 ├── src/
 │   └── app/
@@ -561,7 +560,7 @@ room_code
 status
 started_at
 finished_at
-winner_id
+winner_id     # NULL → ничья
 ```
 
 ### match_players
@@ -646,12 +645,23 @@ Room B
 
 # 9. WebSocket architecture
 
-FastAPI использует обычный WebSocket:
+FastAPI использует обычный WebSocket. Socket.IO не используется:
 
 ```text
 WebSocket
 /api/v1/ws/{room_code}
 ```
+
+Без Socket.IO:
+
+```text
+❌ python-socketio
+❌ socket.io-client
+✅ starlette WebSocket (FastAPI)
+✅ нативный WebSocket API в браузере
+```
+
+Причина: Socket.IO добавляет отдельный протокол, собственный формат событий и клиентскую библиотеку — для MVP это избыточно. Heartbeat и auto-reconnect с backoff реализуются на клиенте самостоятельно.
 
 Клиент отправляет:
 
@@ -943,11 +953,11 @@ services:
 
   web:
     build:
-      context: ./apps/frontend
+      context: ./frontend
 
   api:
     build:
-      context: ./apps/backend
+      context: ./backend
 
   postgres:
     image: postgres
@@ -1599,6 +1609,33 @@ update player statistics
    ↓
 broadcast match_finished
 ```
+
+### Правило определения результата
+
+Победитель определяется по счёту на момент `timer = 0`. Отдельно фиксируется случай равного счёта:
+
+```text
+timer = 0
+   ↓
+compare scores
+   ↓
+score A != score B ──→ winner: winner_id = A или B, wins++ / losses++
+   │
+score A == score B ──→ draw (ничья): winner_id = NULL, wins / losses без изменений
+   ↓
+save match
+   ↓
+broadcast match_finished
+```
+
+Ничья — штатный исход матча, а не ошибка:
+
+```text
+matches.winner_id: UUID | NULL        # NULL → ничья
+match_finished { "result": "win" | "draw", "winner_id": ..., "score": {...} }
+```
+
+Овертайм не реализуется: при равном счёте по истечении таймера матч завершается ничьёй.
 
 ---
 
