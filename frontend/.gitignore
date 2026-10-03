@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# VITE_* is public by construction and gets baked into the bundle, but these
+# files still hold per-machine/per-deploy addresses; only templates are tracked
+.env
+.env.*
+!.env.local.example
+!.env.prod.example
