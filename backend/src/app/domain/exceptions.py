@@ -1,0 +1,44 @@
+from typing import Any
+
+
+class DomainError(Exception):
+    """Base exception for domain business-rule violations."""
+
+    code: str = "DOMAIN_ERROR"
+
+    def __init__(self, message: str | None = None, details: dict[str, Any] | None = None) -> None:
+        self.message = message or self.__class__.__name__
+
+        super().__init__(self.message)
+
+        self.details = details or {}
+
+
+class InvalidUsernameError(DomainError):
+    """Username is empty, too long/short, or contains invalid characters."""
+
+    code = "USERNAME_INVALID"
+
+
+class UsernameTakenError(DomainError):
+    """Username is already taken by another player."""
+
+    code = "USERNAME_TAKEN"
+
+
+class RoomFullError(DomainError):
+    """Room already has the maximum number of players."""
+
+    code = "ROOM_FULL"
+
+
+class RoomClosedError(DomainError):
+    """Room is already in a match or has been closed."""
+
+    code = "ROOM_CLOSED"
+
+
+class InvalidRoomStateError(DomainError):
+    """Room is in a state does not allow the requested operation."""
+
+    code = "INVALID_ROOM_STATE"
