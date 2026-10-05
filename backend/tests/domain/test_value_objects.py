@@ -129,3 +129,25 @@ class TestVelocity:
     def test_equality(self) -> None:
         assert Velocity(1, 1) == Velocity(1, 1)
         assert Velocity(1, 1) != Velocity(2, 1)
+
+
+class TestMatchId:
+    def test_generate_valid(self) -> None:
+        mid = MatchId.generate()
+        assert mid == MatchId(mid.value)
+
+    def test_lowercased(self) -> None:
+        raw = "ABCDEF12-3456-4ABC-9DEF-1234567890AB"
+        mid = MatchId(raw)
+        assert mid.value == raw.lower()
+
+    def test_invalid_raises(self) -> None:
+        with pytest.raises(ValueError):
+            PlayerId("not-a-uuid")
+        with pytest.raises(ValueError):
+            PlayerId("123")
+
+    def test_equality(self) -> None:
+        mid = MatchId.generate()
+        assert mid == MatchId(mid.value)
+        assert mid != MatchId.generate()
