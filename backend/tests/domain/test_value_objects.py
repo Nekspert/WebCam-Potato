@@ -1,0 +1,131 @@
+import pytest
+
+from app.domain.exceptions import InvalidUsernameError
+from app.domain.value_objects import MatchId, PlayerId, Position, RoomCode, Username, Velocity
+
+
+pytestmark = pytest.mark.unit
+
+
+class TestUsername:
+    def test_valid_min_max(self) -> None:
+        assert Username("ali").value == "ali"
+        assert Username("a" * 20).value == "a" * 20
+
+    def test_strip_normalization(self) -> None:
+        assert Username("  alice  ").value == "alice"
+
+    def test_empty_raises(self) -> None:
+        with pytest.raises(InvalidUsernameError):
+            Username("   ")
+
+    def test_too_short_raises(self) -> None:
+        with pytest.raises(InvalidUsernameError):
+            Username("ab")
+
+    def test_too_long_raises(self) -> None:
+        with pytest.raises(InvalidUsernameError):
+            Username("a" * 21)
+
+    def test_invalid_chars_raises(self) -> None:
+        for bad in ["ali ce", "alice@", "алиса", "user!"]:
+            with pytest.raises(InvalidUsernameError):
+                Username(bad)
+
+    def test_valid_chars_ok(self) -> None:
+        for ok in ["alice", "alice_123", "AliCe-99", "user_01"]:
+            u = Username(ok)
+            assert isinstance(u.value, str)
+
+    def test_equality_by_value(self) -> None:
+        assert Username("alice") == Username("alice")
+        assert Username("alice") != Username("bob")
+
+    def test_hashable(self) -> None:
+        s = {Username("alice"), Username("alice")}
+        assert len(s) == 1
+
+
+class TestPlayerId:
+    def test_generate_valid(self) -> None:
+        pid = PlayerId.generate()
+        assert PlayerId(pid.value) == pid
+
+    def test_lowercased(self) -> None:
+        raw = "ABCDEF12-3456-4ABC-9DEF-1234567890AB"
+        pid = PlayerId(raw)
+        assert pid.value == raw.lower()
+
+    def test_invalid_raises(self) -> None:
+        with pytest.raises(ValueError):
+            PlayerId("not-a-uuid")
+        with pytest.raises(ValueError):
+            PlayerId("123")
+
+    def test_equality(self) -> None:
+        pid = PlayerId.generate()
+        assert pid == PlayerId(pid.value)
+        assert pid != PlayerId.generate()
+
+
+class TestRoomCode:
+    def test_generate_format(self) -> None:
+        rc = RoomCode.generate()
+        assert len(rc.value) == 4
+
+    def test_accepts_lowercase_becomes_upper(self) -> None:
+        rc = RoomCode("ab12")
+        assert rc.value == "AB12"
+
+    def test_invalid_length(self) -> None:
+        with pytest.raises(ValueError):
+            RoomCode("123")
+        with pytest.raises(ValueError):
+            RoomCode("12345")
+
+    def test_invalid_chars(self) -> None:
+        with pytest.raises(ValueError):
+            RoomCode("AB!1")
+        with pytest.raises(ValueError):
+            RoomCode("тест")
+
+    def test_equality(self) -> None:
+        rc = RoomCode("AB12")
+        assert rc == RoomCode("ab12")
+
+
+class TestPosition:
+    def test_values(self) -> None:
+        p = Position(10.0, 20.0)
+        assert p.x == 10.0
+        assert p.y == 20.0
+
+    def test_immutable(self) -> None:
+        p = Position(1, 2)
+        with pytest.raises(Exception):
+            p.x = 5
+
+    def test_add(self) -> None:
+        p1 = Position(1, 2)
+        p2 = Position(3, 4)
+        assert p1 + p2 == Position(4, 6)
+
+    def test_equality(self) -> None:
+        assert Position(1, 2) == Position(1, 2)
+        assert Position(1, 2) != Position(1, 3)
+
+
+class TestVelocity:
+    def test_values(self) -> None:
+        v = Velocity(1.5, -2.0)
+        assert v.vx == 1.5
+        assert v.vy == -2.0
+
+    def test_immutable(self) -> None:
+        v = Velocity(1, 1)
+        with pytest.raises(Exception):
+            v.vx = 0
+
+    def test_equality(self) -> None:
+        assert Velocity(1, 1) == Velocity(1, 1)
+        assert Velocity(1, 1) != Velocity(2, 1)
