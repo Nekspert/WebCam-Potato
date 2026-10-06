@@ -30,4 +30,4 @@ class PlayerId:
         return self.value
 
     def __repr__(self) -> str:
-        return f"PlayerId({self.value}!r)"
+        return f"PlayerId({self.value!r})"
