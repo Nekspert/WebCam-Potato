@@ -53,4 +53,4 @@ class Potato:
         return hash(self.id)
 
     def __repr__(self) -> str:
-        return f"Potato(id={self.id!r}, pos={self.position!r}, vel={self.velocity!r}, holder={self.holder_id}"
+        return f"Potato(id={self.id!r}, pos={self.position!r}, vel={self.velocity!r}, holder={self.holder_id!r})"

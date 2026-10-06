@@ -11,8 +11,8 @@ def test_defaults() -> None:
     p = Potato()
 
     assert p.id is not None
-    assert p.position is Position(0.0, 0.0)
-    assert p.velocity is Velocity(0.0, 0.0)
+    assert p.position == Position(0.0, 0.0)
+    assert p.velocity == Velocity(0.0, 0.0)
     assert p.holder_id is None
     assert p.last_pass_at is None
 
