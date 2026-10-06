@@ -30,4 +30,4 @@ class MatchId:
         return self.value
 
     def __repr__(self) -> str:
-        return f"MatchId({self.value}!r)"
+        return f"MatchId({self.value!r})"
