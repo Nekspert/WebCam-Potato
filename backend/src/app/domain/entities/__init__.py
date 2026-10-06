@@ -1,4 +1,5 @@
 from .player import Player
+from .room import Room
 
 
-__all__ = ["Player"]
+__all__ = ["Player", "Room"]
