@@ -1,8 +1,6 @@
 from typing import Callable
-from unittest.mock import Mock
 
 import pytest
-from pytest_mock import MockerFixture
 
 from app.domain.entities import Player, Room
 from app.domain.enums import RoomState
@@ -11,25 +9,6 @@ from app.domain.value_objects import RoomCode
 
 
 pytestmark = pytest.mark.unit
-
-
-@pytest.fixture()
-def mock_match_module(mocker: MockerFixture) -> Mock:
-    fake_match = mocker.Mock()
-    fake_match.match_id.value = "abc-123"
-
-    fake_match_cls = mocker.Mock()
-    fake_match_cls.create_from_room.return_value = fake_match
-
-    fake_module = mocker.Mock()
-    fake_module.Match = fake_match_cls
-
-    mocker.patch.dict(
-        "sys.modules", {
-            "app.domain.entities.match": fake_module,
-        },
-    )
-    return fake_match
 
 
 class TestRoomBasics:
@@ -82,7 +61,7 @@ class TestRoomAddPlayer:
         with pytest.raises(RoomClosedError):
             r.add_player(p1)
 
-    def test_cannot_add_when_in_match(self, mock_match_module) -> None:
+    def test_cannot_add_when_in_match(self) -> None:
         r = Room()
         p1 = Player(username="alice")
         p2 = Player(username="bob")
@@ -142,7 +121,7 @@ class TestRoomLifecycle:
     def teardown_method(self, method: Callable) -> None:
         del self.r
 
-    def test_start_match_requires_waiting(self, mock_match_module) -> None:
+    def test_start_match_requires_waiting(self) -> None:
         p1 = Player(username="alice")
         p2 = Player(username="bob")
 
@@ -154,7 +133,7 @@ class TestRoomLifecycle:
         with pytest.raises(InvalidRoomStateError):
             self.r.start_match()
 
-    def test_start_match_requires_two_players(self, mock_match_module) -> None:
+    def test_start_match_requires_two_players(self) -> None:
         p1 = Player(username="alice")
 
         self.r.add_player(p1)
@@ -162,7 +141,7 @@ class TestRoomLifecycle:
         with pytest.raises(InvalidRoomStateError):
             self.r.start_match()
 
-    def test_start_match_sets_state_and_match_id(self, mock_match_module) -> None:
+    def test_start_match_sets_state_and_match_id(self) -> None:
         p1 = Player(username="alice")
         p2 = Player(username="bob")
 
@@ -192,7 +171,7 @@ class TestRoomLifecycle:
         assert self.r.player_count == 0
         assert self.r.is_waiting is True
 
-    def test_remove_player_from_in_match_closes_room(self, mock_match_module) -> None:
+    def test_remove_player_from_in_match_closes_room(self) -> None:
         p1 = Player(username="alice")
         p2 = Player(username="bob")
 
