@@ -166,7 +166,7 @@ WebSocket
 FastAPI
         │
         ▼
-Game Engine
+Match (domain)
         │
         ├── collision
         ├── velocity
@@ -231,64 +231,37 @@ backend/
 │       │
 │       ├── domain/
 │       │   ├── entities/
-│       │   │   ├── player.py
-│       │   │   ├── room.py
-│       │   │   ├── match.py
-│       │   │   └── potato.py
 │       │   │
 │       │   ├── value_objects/
-│       │   │   ├── player_id.py
-│       │   │   ├── room_code.py
-│       │   │   ├── position.py
-│       │   │   └── velocity.py
-│       │   │
-│       │   ├── services/
-│       │   │   ├── collision.py
-│       │   │   └── game_engine.py
-│       │   │
-│       │   ├── repositories/
-│       │   │   ├── player_repository.py
-│       │   │   ├── match_repository.py
-│       │   │   └── leaderboard_repository.py
 │       │   │
 │       │   └── exceptions.py
 │       │
 │       ├── application/
 │       │   ├── dto/
-│       │   │   ├── player.py
-│       │   │   ├── room.py
-│       │   │   └── match.py
 │       │   │
-│       │   └── use_cases/
-│       │       ├── create_guest.py
-│       │       ├── create_room.py
-│       │       ├── join_room.py
-│       │       ├── start_match.py
-│       │       ├── process_cursor_move.py
-│       │       ├── finish_match.py
-│       │       └── get_leaderboard.py
+│       │   ├── ports/
+│       │   │
+│       │   ├── use_cases/
+│       │   │
+│       │   └── exceptions.py
 │       │
 │       ├── infrastructure/
 │       │   ├── database/
 │       │   │   ├── models/
-│       │   │   │   ├── player.py
-│       │   │   │   ├── match.py
-│       │   │   │   └── match_player.py
 │       │   │   │
 │       │   │   ├── base.py
 │       │   │   ├── session.py
 │       │   │   └── repositories/
-│       │   │       ├── player.py
-│       │   │       ├── match.py
-│       │   │       └── leaderboard.py
 │       │   │
 │       │   ├── redis/
 │       │   │   ├── client.py
 │       │   │   └── repositories/
 │       │   │
-│       │   └── realtime/
-│       │       ├── connection_manager.py
-│       │       └── room_manager.py
+│       │   ├── realtime/
+│       │   │   ├── connection_manager.py
+│       │   │   └── room_manager.py
+│       │   │
+│       │   └── exceptions.py
 │       │
 │       └── presentation/
 │           ├── errors.py
@@ -325,11 +298,10 @@ backend/
 │   └── generate_keys.sh         # same via openssl
 │
 ├── tests/
-│   ├── unit/
-│   │   ├── domain/
-│   │   └── application/
+│   ├── domain/                  # marker: unit
+│   ├── application/             # marker: unit
 │   │
-│   ├── integration/
+│   ├── integration/             # marker: integration
 │   │   ├── database/
 │   │   ├── api/
 │   │   └── websocket/
@@ -388,16 +360,15 @@ class Potato:
     velocity: Velocity
 ```
 
-А `GameEngine`:
+А `Match` — агрегат, который владеет состоянием матча и продвигает его за один тик:
 
 ```python
-class GameEngine:
+@dataclass
+class Match:
+    potato: Potato
+    score: dict[PlayerId, int]
 
-    def update(
-        self,
-        game_state: GameState,
-        delta_time: float,
-    ) -> GameState:
+    def tick(self, dt: float) -> list[DomainEvent]:
         ...
 ```
 
@@ -412,13 +383,28 @@ Application отвечает на вопрос:
 Например:
 
 ```text
-CreateGuestPlayer
-CreateRoom
-JoinRoom
-StartMatch
-ProcessCursorMove
-FinishMatch
-GetLeaderboard
+REST:
+  CreateGuestPlayerUseCase
+  GetCurrentPlayerUseCase
+  CreateRoomUseCase
+  GetRoomUseCase
+  DeleteRoomUseCase
+  GetLeaderboardUseCase
+  GetRtcConfigUseCase
+
+WebSocket:
+  JoinRoomUseCase
+  SetReadyUseCase
+  LeaveRoomUseCase
+  ProcessCursorMoveUseCase
+  RelayWebRtcSignalUseCase
+
+Управляющие (таймер / игровой цикл, без транспорта):
+  StartMatchUseCase
+  RunMatchLoopUseCase
+  FinishMatchUseCase
+  HandleDisconnectUseCase
+  HandleReconnectUseCase
 ```
 
 ### Infrastructure
@@ -454,7 +440,7 @@ Presentation отвечает:
 Например:
 
 ```text
-POST /api/v1/players/guest
+POST /api/v1/auth/guest
 GET  /api/v1/leaderboard
 POST /api/v1/rooms
 
@@ -1012,46 +998,27 @@ error
 
 ---
 
-# 10. Game Loop
+# 10. Тик матча (игровой цикл)
 
 > **Правила игры (физика, счёт, завершение, анти-чит, корнер-кейсы) — `docs/game-rules.md`.**
 > Это единый источник истины о геймплее: агенты обязаны читать его перед правкой `backend/src/app/domain/**`.
 
-Это центральная часть backend.
+Это центральная часть backend. Весь игровой цикл живёт в домене — в агрегате `Match`: метод `tick(dt)` за один шаг получает ввод игроков, продвигает физику, проверяет столкновения и голы, обновляет счёт и таймер, а наружу возвращает список доменных событий. Application-слой только планирует вызовы `Match.tick(dt)` с частотой тика и рассылает эти события.
 
 ```text
 Room
  │
- └── GameLoop
+ └── Match.tick(dt)
        │
-       ├── receive player input
-       │
-       ├── update physics
+       ├── advance physics (potato)
        │
        ├── collision detection
        │
-       ├── update score
+       ├── goal → score + respawn
        │
-       └── broadcast state
-```
-
-Например:
-
-```python
-class GameLoop:
-
-    async def run(self) -> None:
-        while self.running:
-            start = time.monotonic()
-
-            self.engine.update(self.state)
-
-            await self.broadcast_state()
-
-            elapsed = time.monotonic() - start
-            await asyncio.sleep(
-                max(0, self.tick_interval - elapsed)
-            )
+       ├── timer
+       │
+       └── domain events → broadcast
 ```
 
 Для 60 Hz:
@@ -1835,9 +1802,9 @@ PostgreSQL
 
 ---
 
-## Этап 6 — Repository interfaces
+## Этап 6 — Ports (Repository interfaces)
 
-В Domain:
+В Application (`application/ports/`):
 
 ```python
 class PlayerRepository(Protocol):
@@ -1857,11 +1824,11 @@ class PlayerRepository(Protocol):
 
 Это очень важная часть Clean Architecture.
 
-Domain говорит:
+Application говорит:
 
 > Мне нужен PlayerRepository.
 
-Но Domain не знает:
+Но Application не знает:
 
 > Это PostgreSQL.
 
@@ -1879,7 +1846,7 @@ SQLAlchemy
 PostgreSQL
 ```
 
-То есть interface остаётся в Domain, а реализация находится в Infrastructure.
+То есть порт (interface) остаётся в Application (`application/ports/`), а реализация находится в Infrastructure.
 
 ---
 
@@ -2016,7 +1983,7 @@ Position
 Velocity
 PlayerCursor
 GameState
-GameEngine
+Match
 ```
 
 Например:
@@ -2058,15 +2025,9 @@ opposite direction
 
 ---
 
-## Этап 15 — Game Loop
+## Этап 15 — Тик матча
 
-Создать:
-
-```text
-GameLoop
-```
-
-Он должен:
+Реализовать в агрегате `Match` метод `tick(dt)`. Он должен:
 
 ```text
 1. Получить input игроков
@@ -2075,7 +2036,7 @@ GameLoop
 4. Проверить goal
 5. Изменить score
 6. Проверить конец игры
-7. Broadcast GameState
+7. Вернуть доменные события для broadcast
 ```
 
 ---
@@ -2138,7 +2099,7 @@ timer = 0
 или другом условии завершения:
 
 ```text
-GameLoop
+Match.tick (timer = 0)
    ↓
 FinishMatchUseCase
    ↓
@@ -2454,8 +2415,7 @@ disconnect rate
                          │
               ┌──────────┼──────────┐
               │          │          │
-           Player      Room       Game
-                                  Engine
+           Player      Room       Match
               │          │          │
               └──────────┼──────────┘
                          │
@@ -2510,9 +2470,7 @@ WebSocket handler
        ↓
 Use Case
        ↓
-Game Engine
-       ↓
-Domain
+Domain (`Match`)
 ```
 
 и:
@@ -2520,7 +2478,7 @@ Domain
 ```text
 Use Case
        ↓
-Repository interface
+Repository port (application/ports/)
        ↓
 SQLAlchemy repository
        ↓
