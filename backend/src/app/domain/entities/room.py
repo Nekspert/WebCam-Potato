@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass, field
-from typing import final
+from typing import TYPE_CHECKING, final
 
 from .player import Player
 from ..enums import RoomState
 from ..exceptions import InvalidRoomStateError, RoomClosedError, RoomFullError, UsernameTakenError
 from ..value_objects import RoomCode, Username
+
+
+if TYPE_CHECKING:
+    from .match import Match
 
 
 @final
@@ -33,12 +37,12 @@ class Room:
         return self.state == RoomState.WAITING
 
     @property
-    def is_in_match(self) -> bool:
-        return self.state == RoomState.IN_MATCH
+    def is_running(self) -> bool:
+        return self.state == RoomState.RUNNING
 
     @property
-    def is_closed(self) -> bool:
-        return self.state == RoomState.CLOSED
+    def is_finished(self) -> bool:
+        return self.state == RoomState.FINISHED
 
     @property
     def is_full(self) -> bool:
@@ -60,12 +64,12 @@ class Room:
         return None
 
     def add_player(self, player: Player) -> None:
-        if self.is_closed:
+        if self.is_finished:
             raise RoomClosedError(
                 message="Cannot join a closed room",
                 details={"room_code": str(self.code)},
             )
-        if self.is_in_match:
+        if self.is_running:
             raise InvalidRoomStateError(
                 message="Cannot join room while match is in progress",
                 details={"room_code": str(self.code), "state": self.state.value},
@@ -97,20 +101,20 @@ class Room:
             )
 
         match = Match.create_from_room(self)
-        self.state = RoomState.IN_MATCH
+        self.state = RoomState.RUNNING
         self.current_match_id = match.match_id.value
 
         return match
 
     def close(self) -> None:
-        if self.is_closed:
+        if self.is_finished:
             return
-        self.state = RoomState.CLOSED
+        self.state = RoomState.FINISHED
         self.current_match_id = None
 
     def remove_player(self, player: Player) -> None:
         self.players = [p for p in self.players if p.id != player.id]
-        if self.is_in_match:
+        if self.is_running:
             self.close()
 
     def __repr__(self) -> str:
