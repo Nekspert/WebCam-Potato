@@ -39,7 +39,7 @@ def _resolve_app_env() -> AppEnv:
 APP_ENV: Final[AppEnv] = _resolve_app_env()
 
 
-def _settings_config() -> SettingsConfigDict:
+def _settings_config(env_prefix: str | None = None) -> SettingsConfigDict:
     f"""Dotenv layers, lowest priority first: ``.env`` then ``.env.{APP_ENV}``."""
 
     return SettingsConfigDict(
@@ -47,6 +47,7 @@ def _settings_config() -> SettingsConfigDict:
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        env_prefix=env_prefix or "",
     )
 
 
@@ -231,6 +232,46 @@ class ProjectConfig(Settings):
     project_version: str = "0.1.0"
 
 
+class GameRulesConfig(Settings):
+    """
+    Tunable gameplay rules (see ``docs/game-rules.md``).
+
+    Defaults match ``docs/api-contract.md`` §4. Every knob can be overridden
+    through ``GAME_*`` environment variables (or the dotenv layers) so the feel
+    of the game — speeds, bounce, respawn delay, timers — changes without code
+    edits.
+    """
+
+    model_config = _settings_config("GAME_")
+
+    autostart: int = Field(default=3, ge=0)
+    max_players: int = Field(default=2, ge=2)
+    match_duration: int = Field(default=90, ge=1)
+    room_existing_timeout: int = Field(default=360, ge=0)
+    join_room_timeout: int = Field(default=5, ge=0)
+    grace_reconnect: int = Field(default=10, ge=0)
+
+    tick_rate: int = Field(default=60, ge=1)
+    respawn_delay_ms: int = Field(default=800, ge=0)
+    heartbeat_interval: int = Field(default=5, ge=0)
+    heartbeat_timeout: int = Field(default=10, ge=0)
+
+    arena_radius: float = Field(default=0.5, gt=0)
+    potato_radius: float = Field(default=0.035, gt=0)
+    cursor_radius: float = Field(default=0.055, gt=0)
+    basket_radius: float = Field(default=0.08, gt=0)
+
+    potato_base_speed: float = Field(default=0.5, gt=0)
+    potato_max_speed: float = Field(default=1.5, gt=0)
+    cursor_bounce_transfer: float = Field(default=0.6, ge=0)
+    wall_restitution: float = Field(default=1.0, ge=0)
+
+    cursor_max_speed: float = Field(default=3.0, gt=0)
+    cursor_rate_limit: int = Field(default=120, ge=1)
+
+    rng_seed: int | None = None
+
+
 class FrontendConfig(Settings):
     frontend_url: str = "http://localhost:5173"
 
@@ -267,6 +308,7 @@ class Config(BaseModel):
     run: RunConfig = Field(default_factory=RunConfig)
     security: SecurityConfig = Field(default_factory=SecurityConfig)
     turn: TURNConfig = Field(default_factory=TURNConfig)
+    game_rules: GameRulesConfig = Field(default_factory=GameRulesConfig)
 
     @model_validator(mode="after")
     def _enforce_prod_invariants(self) -> "Config":
@@ -354,6 +396,11 @@ def get_security_config() -> SecurityConfig:
 @lru_cache
 def get_turn_config() -> TURNConfig:
     return TURNConfig()
+
+
+@lru_cache
+def get_game_rules_config() -> GameRulesConfig:
+    return GameRulesConfig()
 
 
 @lru_cache
