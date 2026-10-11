@@ -110,6 +110,14 @@ class TestPosition:
         p2 = Position(3, 4)
         assert p1 + p2 == Position(4, 6)
 
+    def test_add_rejects_other_types(self) -> None:
+        with pytest.raises(TypeError):
+            Position(1, 2) + (3, 4)
+
+    def test_distance_to(self) -> None:
+        assert Position(0, 0).distance_to(Position(3, 4)) == 5.0
+        assert Position(1, 1).distance_to(Position(1, 1)) == 0.0
+
     def test_equality(self) -> None:
         assert Position(1, 2) == Position(1, 2)
         assert Position(1, 2) != Position(1, 3)
@@ -125,6 +133,17 @@ class TestVelocity:
         v = Velocity(1, 1)
         with pytest.raises(Exception):
             v.vx = 0
+
+    def test_speed(self) -> None:
+        assert Velocity(3, 4).speed == 5.0
+        assert Velocity(0, 0).speed == 0.0
+
+    def test_add(self) -> None:
+        assert Velocity(1, 2) + Velocity(3, 4) == Velocity(4, 6)
+
+    def test_mul_scalar(self) -> None:
+        assert Velocity(1, -2) * 2 == Velocity(2, -4)
+        assert 0.5 * Velocity(2, 4) == Velocity(1, 2)
 
     def test_equality(self) -> None:
         assert Velocity(1, 1) == Velocity(1, 1)
