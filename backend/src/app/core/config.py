@@ -254,7 +254,7 @@ class GameRulesConfig(Settings):
     tick_rate: int = Field(default=60, ge=1)
     respawn_delay_ms: int = Field(default=800, ge=0)
     heartbeat_interval: int = Field(default=5, ge=0)
-    heartbeat_timeout: int = Field(default=10, ge=0)
+    heartbeat_timeout: int = Field(default=15, ge=0)
 
     arena_radius: float = Field(default=0.5, gt=0)
     potato_radius: float = Field(default=0.035, gt=0)

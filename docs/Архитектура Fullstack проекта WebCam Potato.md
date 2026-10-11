@@ -398,11 +398,13 @@ WebSocket:
   LeaveRoomUseCase
   ProcessCursorMoveUseCase
   RelayWebRtcSignalUseCase
+  HandleHeartbeatUseCase
 
-Управляющие (таймер / игровой цикл, без транспорта):
+Управляющие (таймер / игровой цикл / фоновые задачи, без транспорта):
   StartMatchUseCase
   RunMatchLoopUseCase
   FinishMatchUseCase
+  ExpireIdleRoomsUseCase
   HandleDisconnectUseCase
   HandleReconnectUseCase
 ```

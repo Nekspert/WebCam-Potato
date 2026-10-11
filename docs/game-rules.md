@@ -48,7 +48,7 @@
 | `tick_rate` | `GAME_TICK_RATE` | 60 | тиков/с |
 | `respawn_delay_ms` | `GAME_RESPAWN_DELAY_MS` | 800 | мс — пауза до респавна картошки |
 | `heartbeat_interval` | `GAME_HEARTBEAT_INTERVAL` | 5 | сек — период `ping` |
-| `heartbeat_timeout` | `GAME_HEARTBEAT_TIMEOUT` | 10 | сек — таймаут heartbeat |
+| `heartbeat_timeout` | `GAME_HEARTBEAT_TIMEOUT` | 15 | сек — порог молчания (нет кадров ≥ порога → close `4001` + `player_disconnected`) |
 | `arena_radius` | `GAME_ARENA_RADIUS` | 0.5 | радиус арены |
 | `potato_radius` | `GAME_POTATO_RADIUS` | 0.035 | радиус картошки |
 | `cursor_radius` | `GAME_CURSOR_RADIUS` | 0.055 | радиус курсора |
@@ -164,7 +164,7 @@ timer = 0 (elapsed ≥ match_duration)
 
 ## 11. Дисконнект / переподключение / abort (KC-D1…D4)
 
-- Обрыв WS/таймаут heartbeat → сопернику `player_disconnected { grace_sec: 10 }`; матч **не** ставится на паузу (время и счёт идут).
+- Обрыв WS **или** молчание ≥ `heartbeat_timeout` (15 с ≈ 3 пропущенных `ping`) → сервер закрывает соединение close `4001` и шлёт сопернику `player_disconnected { grace_sec: 10 }`; матч **не** ставится на паузу (время и счёт идут).
 - Возврат тем же `player_id` за `grace_reconnect` → `match_resumed`, игра продолжается (FR-19).
 - Не вернулся за grace → `forfeit`: оставшемуся победа, `match_finished { reason: "forfeit" }`.
 - Явный `leave_room` до старта/в лобби → `player_left`, без штрафа.

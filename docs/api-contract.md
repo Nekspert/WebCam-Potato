@@ -629,7 +629,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 | Rate limit `cursor_move` | 120/с, лишнее дропается (клиент шлёт ≤60/с) |
 | Длительность матча | 90 с |
 | Победа | меньше пропущенных голов; ничья = draw, статистика не меняется (FR-10) |
-| Heartbeat | ping каждые 5 с, таймаут 10 с |
+| Heartbeat | ping каждые 5 с, таймаут 15 с (≈3 пропущенных ping → close `4001`) |
 | Grace reconnect | 10 с (FR-19) |
 | Join timeout | 5 с без `join_room` → close 4401 |
 | Комната пустая живёт | ~6 мин |
