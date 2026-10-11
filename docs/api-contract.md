@@ -297,7 +297,7 @@ Authorization: Bearer <token>   # опционально для просмотр
 DELETE /api/v1/rooms/{room_code}
 Authorization: Bearer <token>
 ```
-**204** — host закрывает комнату (состояние `closed`/удаление из in-memory реестра), участники получают `room_closed` по WS. Не-host → `FORBIDDEN` (403). Дисконнект host'а НЕ удаляет комнату — комната живёт до таймаута (KC-R4).
+**204** — host закрывает комнату (состояние `finished` / удаление из in-memory реестра), участники получают `room_closed` по WS. Не-host → `FORBIDDEN` (403). Дисконнект host'а НЕ удаляет комнату — комната живёт до таймаута (KC-R4).
 
 ### 1.7 Доска лидеров
 
