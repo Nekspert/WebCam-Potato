@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass
 from typing import final
 
@@ -14,6 +15,9 @@ class Position:
         if not isinstance(other, Position):
             return NotImplemented
         return Position(self.x + other.x, self.y + other.y)
+
+    def distance_to(self, other: "Position") -> float:
+        return math.hypot(self.x - other.x, self.y - other.y)
 
     def __repr__(self) -> str:
         return f"Position(x={self.x}, y={self.y})"
