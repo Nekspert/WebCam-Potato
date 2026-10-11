@@ -31,8 +31,8 @@ class TestRoomBasics:
 
         assert r.is_full is False
         assert r.player_count == 0
-        assert r.is_closed is False
-        assert r.is_in_match is False
+        assert r.is_finished is False
+        assert r.is_running is False
         assert r.is_waiting is True
 
     def test_max_players_must_be_positive(self) -> None:
@@ -150,16 +150,16 @@ class TestRoomLifecycle:
 
         match = self.r.start_match()
 
-        assert self.r.is_in_match is True
+        assert self.r.is_running is True
         assert self.r.current_match_id is not None
         assert match.match_id.value == self.r.current_match_id
 
     def test_close_idempotent(self) -> None:
         self.r.close()
-        assert self.r.is_closed is True
+        assert self.r.is_finished is True
 
         self.r.close()
-        assert self.r.is_closed is True
+        assert self.r.is_finished is True
 
     def test_remove_player_from_waiting(self) -> None:
         p1 = Player(username="alice")
@@ -182,5 +182,5 @@ class TestRoomLifecycle:
 
         self.r.remove_player(p1)
 
-        assert self.r.is_closed is True
+        assert self.r.is_finished is True
         assert self.r.current_match_id is None
