@@ -6,7 +6,7 @@
 - `docs/api-contract.md` — §1 (REST), §2 (WS), §4 (константы), §5 (корнер-кейсы);
 - `docs/game-rules.md` — правила геймплея, константы, порядок тика.
 
-Сам список use case — в `docs/Архитектура Fullstack проекта WebCam Potato.md` §4.
+Сам список use case — в `docs/architecture.md` §4.
 
 **Правило покрытия.** У каждого входа (REST/WS), у каждого серверного триггера (таймер, TTL, дедлайн) и у каждого корнер-кейса §5 есть ровно один владелец. Владельцем может быть не только use case, но и домен, presentation или infrastructure — тогда это указано явно. Если у требования нет владельца — это дырка в MVP.
 
@@ -138,7 +138,7 @@
 | Use case | Порты |
 |---|---|
 | `CreateGuestPlayerUseCase` | `player_repository`, `token_service` |
-| `GetCurrentPlayerUseCase` | `player_repository` |
+| `GetCurrentPlayerUseCase` | `player_repository`, `room_repository` |
 | `CreateRoomUseCase` | `room_repository`, `code_generator`, `player_repository`, `clock`, `rate_limiter` |
 | `GetRoomUseCase` | `room_repository` |
 | `DeleteRoomUseCase` | `room_repository`, `realtime_gateway` (+ `FinishMatchUseCase`) |
@@ -147,15 +147,21 @@
 | `JoinRoomUseCase` | `room_repository`, `player_repository`, `realtime_gateway`, `clock` |
 | `SetReadyUseCase` | `room_repository`, `realtime_gateway` (+ `StartMatchUseCase`) |
 | `LeaveRoomUseCase` | `room_repository`, `realtime_gateway` (+ `FinishMatchUseCase`) |
-| `ProcessCursorMoveUseCase` | `room_repository`, `rate_limiter`, `clock` (+ домен `Match`) |
+| `ProcessCursorMoveUseCase` | `room_repository`, `match_store`, `rate_limiter`, `clock` (+ домен `Match`) |
 | `RelayWebRtcSignalUseCase` | `room_repository`, `realtime_gateway` |
 | `HandleHeartbeatUseCase` | `room_repository`, `clock` |
-| `StartMatchUseCase` | `room_repository`, `realtime_gateway`, `clock` (+ `RunMatchLoopUseCase`) |
-| `RunMatchLoopUseCase` | `clock`, `realtime_gateway` (+ `FinishMatchUseCase`) |
-| `FinishMatchUseCase` | `match_repository`, `player_repository`, `realtime_gateway` |
+| `StartMatchUseCase` | `room_repository`, `match_store`, `realtime_gateway`, `clock` (+ `RunMatchLoopUseCase`) |
+| `RunMatchLoopUseCase` | `match_store`, `clock`, `realtime_gateway` (+ `FinishMatchUseCase`) |
+| `FinishMatchUseCase` | `match_store`, `match_repository`, `player_repository`, `realtime_gateway` |
 | `ExpireIdleRoomsUseCase` | `room_repository`, `realtime_gateway`, `clock` |
 | `HandleDisconnectUseCase` | `room_repository`, `realtime_gateway`, `clock` (+ `FinishMatchUseCase`) |
-| `HandleReconnectUseCase` | `room_repository`, `realtime_gateway`, `clock` |
+| `HandleReconnectUseCase` | `room_repository`, `match_store`, `realtime_gateway`, `clock` |
+
+**Неочевидные связи портов (частые ошибки):**
+
+- **`room_repository` нужен `GetCurrentPlayerUseCase`, хоть это и «профиль игрока».** Поле `current_room_code` (§1.3) — состояние **комнаты**, а не игрока: комнаты живут в реестре активных (in-memory/Redis, арх. §8) и не хранятся в `players`. Отсюда общий для трёх use case метод `find_active_by_player(player_id) -> RoomRecord | None` (активная = `waiting`/`running`): `CreateRoomUseCase` и `JoinRoomUseCase` используют его для проверки `ALREADY_IN_ROOM` (KC-R1), `GetCurrentPlayerUseCase` — чтобы заполнить `current_room_code` (`None`, если игрок не в комнате). `find_by_code(room_code) -> RoomRecord | None` — для `GetRoomUseCase`, `JoinRoomUseCase`, `DeleteRoomUseCase`.
+- **`matches_played` ≠ `wins + losses`.** Это производное число **сохранённых** матчей игрока; ничья сохраняется (`winner_id = null`) и входит в `matches_played`, но не меняет `wins`/`losses`, а `aborted` не сохраняется вовсе. `player_repository` обязан отдавать его вместе со счётчиками (в read model `PlayerRecord`); вычисление суммой в use case теряет ничьи.
+- **Живой матч — в `match_store`, а не в `match_repository`.** `match_repository` — это PostgreSQL: сохранение **завершённых** матчей (Этап 19). Идущий `Match` (тик 60 Гц, курсоры, счёт) живёт в памяти процесса в реестре `match_store` (`room_code`/`match_id` → `Match`), иначе 60 Гц писали бы в БД (запрещено, арх. §8, Этап 19). Поэтому `match_store` нужен `StartMatchUseCase` (положить матч в реестр), `RunMatchLoopUseCase` (что тикать), `ProcessCursorMoveUseCase` (`cursor_move` должен попасть в нужный `Match`), `FinishMatchUseCase` (финализировать и убрать из реестра) и `HandleReconnectUseCase` (свежий снапшот для `match_resumed`). Домен порт не знает — `Match` передаётся ему снаружи.
 
 ---
 

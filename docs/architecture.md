@@ -825,10 +825,10 @@ matches
 ---------
 id
 room_code
-status
+finish_reason   # timer | forfeit (aborted не сохраняется)
 started_at
 finished_at
-winner_id     # NULL → ничья
+winner_id       # NULL → ничья
 ```
 
 ### match_players
@@ -854,6 +854,11 @@ player
 ```
 
 и построить leaderboard.
+
+**Производные поля (в `players` их нет):**
+
+- `matches_played` — `COUNT(match_players WHERE player_id = ?)`: число **сохранённых** матчей, **включая ничьи** (ничья пишется как `matches.winner_id = NULL` плюс строки `match_players`). `wins + losses` совпадает с ним только без ничьих; `aborted` в БД не попадает и не считается.
+- `current_room_code` — из реестра **активных** комнат (in-memory/Redis, §8), не из БД; `NULL`, если игрок не в комнате (`waiting`/`running`).
 
 Рейтинг для MVP — **счётчики побед** (`wins`/`losses`), лидерборд TOP-100 по победам: противоречие «FR-10 про MMR» против «TOP-100 по количеству побед» из черновиков разрешено в пользу побед (отчёт по Лабе 1, §7.2). `mmr` не хранится — у MMR своя шкала и своя история матчей, это отдельная фича v2 (`GET /api/v2/leaderboard?by=mmr`, контракт §7). Отклонение от tz §4.3/§5 зафиксировано в `requirements-deviations.md` §3.
 

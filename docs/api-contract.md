@@ -1,7 +1,7 @@
 # WebCam Potato — API Contract
 
 > **Статус:** черновик v1 (MVP) + roadmap v2.
-> **Источники требований:** `requirements/documents/first/*`, `requirements/solutions/first/ЛАБ-1-отчёт.md`, `Архитектура Fullstack проекта WebCam Potato.md`, `tz_hot_potato.md`.
+> **Источники требований:** `requirements/documents/first/*`, `requirements/solutions/first/ЛАБ-1-отчёт.md`, `docs/architecture.md`, `tz_hot_potato.md`.
 > **Единый источник истины о контракте:** этот файл. FastAPI дополнительно генерирует OpenAPI (/docs) из кода; при расхождении приоритет у этого файла.
 > **Owner домена правил:** backend (authoritative server). Frontend ничего не авторизует, не считает физику и не хранит игровое состояние.
 
@@ -239,6 +239,8 @@ Authorization: Bearer <token>
   "current_room_code": null
 }
 ```
+Правила: `matches_played` — число **сохранённых** матчей игрока, а не сумма `wins + losses`. Ничья сохраняется в БД (`winner_id = null`) и **увеличивает** `matches_played`, но не меняет `wins`/`losses`; `aborted` не сохраняется и не считается. `wins + losses` совпадает с `matches_played` только при отсутствии ничьих. `current_room_code` — код **активной** комнаты игрока (`waiting`/`running`) или `null`; берётся из реестра активных комнат (§1.4), а не из записи игрока.
+
 Ошибки: `UNAUTHENTICATED` (401).
 
 ### 1.4 Создание комнаты
@@ -521,7 +523,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 | `game_state` | см. 2.6 | **60×/с** снапшот (NFR-01) |
 | `goal_scored` | `{ "scored_by", "conceded_by", "score": {...}, "potato_owner_reset": true }` | гол (FR-09) |
 | `respawn` | `{ "potato": {"x":0.5,"y":0.5}, "delay_ms": 800 }` | респавн картошки в центре |
-| `match_finished` | см. 2.7 | результат уже сохранён (или forfeit). В БД `matches.result` фиксирует `timer \| forfeit \| aborted`, чтобы draw/forfeit не были неразличимы (см. §2.7, §7 БД) |
+| `match_finished` | см. 2.7 | результат уже сохранён (или forfeit). В БД `matches.finish_reason` фиксирует `timer \| forfeit`, чтобы draw/forfeit не были неразличимы (см. §2.7, арх. §7); `aborted` в БД не пишется |
 | `player_disconnected` | `{ "player_id", "reason": "left" \| "timeout", "grace_sec": 10 }` | FR-13 |
 | `match_resumed` | `{ "players": [...] }` | переподключение успешно (FR-19) |
 | `room_closed` | `{ "reason": "host_deleted" \| "timeout" \| "server" }` | комната закрыта |
@@ -683,7 +685,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 - **KC-SC4** — гол одновременно с истечением таймера → гол засчитывается до финализации.
 
 ### D. Дисконнект/переподключение
-- **KC-D1** — ragequit/таймаут (10 с): соперник получает `player_disconnected`, через grace → `match_finished{reason:forfeit}`, оставшийся — победа (FR-13, R-09).
+- **KC-D1** — ragequit/таймаут (15 с): соперник получает `player_disconnected`, через grace → `match_finished{reason:forfeit}`, оставшийся — победа (FR-13, R-09).
 - **KC-D2** — явный `leave_room` → `player_left`, без forfeit-пиналти.
 - **KC-D3** — переподключение тем же player_id в течение grace → `match_resumed`, счёт/время продолжаются (FR-19).
 - **KC-D4** — оба игрока ушли → комната закрывается (abort), матч не сохраняется.
@@ -774,7 +776,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 
 ## 9. Конфигурация и окружения
 
-Env не часть HTTP-контракта, но три его решения определяют, что вообще видит фронт, поэтому зафиксированы здесь. Правила Dockerfile/compose — в `Архитектура Fullstack проекта WebCam Potato.md` §14.
+Env не часть HTTP-контракта, но три его решения определяют, что вообще видит фронт, поэтому зафиксированы здесь. Правила Dockerfile/compose — в `docs/architecture.md` §14.
 
 ### 9.1 Слои и выбор режима
 
