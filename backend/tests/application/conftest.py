@@ -35,4 +35,6 @@ def existing_player_record() -> PlayerRecord:
         wins=7,
         losses=3,
         created_at=datetime(2023, 5, 6, 7, 8, 9, tzinfo=UTC),
+        # 7 wins + 3 losses + 2 draws: matches_played != wins + losses (contract §1.3).
+        matches_played=12,
     )

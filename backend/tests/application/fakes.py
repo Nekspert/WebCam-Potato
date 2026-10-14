@@ -29,6 +29,7 @@ class FakePlayerRepository:
             wins=0,
             losses=0,
             created_at=CREATED_AT,
+            matches_played=0,
         )
 
         self.created_records.append(record)

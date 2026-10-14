@@ -10,4 +10,5 @@ class PlayerRecord:
     username: Username
     wins: int
     losses: int
+    matches_played: int
     created_at: datetime
