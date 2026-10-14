@@ -33,8 +33,8 @@
 | `RunMatchLoopUseCase` | тик 60 Гц | FR-06…FR-09, NFR-01 | §2.6 | KC-SC1…SC4, KC-SYNC1, KC-SYNC2 |
 | `FinishMatchUseCase` | истёк таймер / forfeit / abort | FR-10, FR-11 | §2.7 | KC-SC3, KC-D1, KC-D4 |
 | `ExpireIdleRoomsUseCase` | TTL пустой комнаты (фоновый) | — (нужен §1.4/KC-R6) | §1.4 | KC-R6 |
-| `HandleDisconnectUseCase` | WS-close / idle-timeout | FR-13, NFR-05 | §2.4 | KC-D1, KC-D4 |
-| `HandleReconnectUseCase` | reconnect в окне grace | FR-19, NFR-05 | §2.4 | KC-D3, KC-SYNC1 |
+| `HandleDisconnectUseCase` | WS-close / idle-timeout | FR-13 | §2.4 | KC-D1, KC-D4 |
+| `HandleReconnectUseCase` | reconnect в окне grace | FR-19 | §2.4 | KC-D3, KC-SYNC1 |
 
 ---
 
@@ -61,12 +61,14 @@
 | FR-18 анти-чит курсора | `ProcessCursorMoveUseCase` (+ `rate_limiter`) |
 | FR-19 переподключение | `HandleReconnectUseCase` |
 | FR-20 автостарт при 2× ready | `SetReadyUseCase` → `StartMatchUseCase` |
+| FR-21 запрет подключения игрока | **won't-have** (сознательно вне v1) |
 | NFR-01 60 Гц / ≥10 комнат | `RunMatchLoopUseCase` + архитектура (single worker, R-05) |
 | NFR-02 TTI < 3 c | **фронт** (вне backend) |
 | NFR-03 медиа не через сервер | `RelayWebRtcSignalUseCase`, `GetRtcConfigUseCase` (signaling-only) |
-| NFR-04 JSON/REST/p95/coverage | **presentation** / **тесты** (не use case) |
-| NFR-05 graceful disconnect | `HandleDisconnectUseCase`, `HandleReconnectUseCase` |
-| NFR-06 персистентность | `FinishMatchUseCase` + `player_repository`, `match_repository` |
+| NFR-04 JSON/REST + coverage | **presentation** / **тесты** (не use case) |
+| NFR-05 API p95 < 300 мс | **presentation** / **тесты** (не use case) |
+| NFR-06 Chrome ≥110 / Firefox ≥115 | **фронт** (вне backend) |
+| NFR-07 персистентность | `FinishMatchUseCase` + `player_repository`, `match_repository` |
 
 ---
 
@@ -171,3 +173,4 @@
 - **infrastructure:** RS256-ключи, PostgreSQL, Redis, coturn/TURN, реализация всех портов.
 - **домен:** физика и коллизии (FR-07/08, KC-C*), гол/счёт/респавн (FR-09), геометрия (KC-G1), `forfeit`/`abort` как фиксация результата (§11).
 - **v2 (вне MVP):** FR-16/17 (квесты, монеты), загрузка картинки аватара, N>2 игроков, регистрация логин/пароль.
+- **won't-have (вне v1):** FR-21 (запрет подключения конкретного игрока) — владельца в MVP нет.

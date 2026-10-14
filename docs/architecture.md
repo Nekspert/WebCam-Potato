@@ -2223,7 +2223,7 @@ finish / abort match
 notify opponent
 ```
 
-Это соответствует NFR-05 и риску ragequit R-09. 
+Это соответствует FR-13 и риску ragequit R-09. 
 ---
 
 ## Этап 22 — WebRTC signaling
@@ -2349,7 +2349,7 @@ p95 tick
 disconnect rate
 ```
 
-Это непосредственно связано с вашим NFR-01 и NFR-04.
+Это непосредственно связано с вашим NFR-01 (tick/комнаты) и обработкой дисконнектов (FR-13).
 
 ---
 
