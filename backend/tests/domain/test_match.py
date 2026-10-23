@@ -3,7 +3,13 @@ import datetime as dt
 import pytest
 
 from app.domain.entities import Match, Player, Room
-from app.domain.enums import CursorInputResult, FinishReason, MatchState, RoomState
+from app.domain.enums import (
+    AvatarMode,
+    CursorInputResult,
+    FinishReason,
+    MatchState,
+    RoomState,
+)
 from app.domain.events import GoalScored, MatchFinished, Respawn
 from app.domain.exceptions import InvalidRoomStateError
 from app.domain.value_objects import Geometry, MatchId, PlayerId, Position, Velocity
@@ -16,9 +22,8 @@ NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
 
 
 def _room() -> Room:
-    room = Room()
-    room.add_player(Player(username="alice"))
-    room.add_player(Player(username="bob"))
+    room = Room.create(Player(username="alice"), avatar_mode=AvatarMode.WEBCAM)
+    room.add_player(Player(username="bob"), avatar_mode=AvatarMode.WEBCAM)
     return room
 
 
@@ -60,8 +65,7 @@ class TestMatchCreate:
             Match.create_from_room(room)
 
     def test_rejects_room_with_too_few_players(self) -> None:
-        room = Room()
-        room.add_player(Player(username="alice"))
+        room = Room.create(Player(username="alice"), avatar_mode=AvatarMode.WEBCAM)
 
         with pytest.raises(InvalidRoomStateError):
             Match.create_from_room(room)
@@ -93,7 +97,8 @@ class TestMatchLifecycle:
             active_match.start(game_rules)
 
     def test_start_requires_enough_players(self, game_rules) -> None:
-        match = Match(room_code=Room().code, players=[Player(username="solo")])
+        room = Room.create(Player(username="solo"), avatar_mode=AvatarMode.WEBCAM)
+        match = Match(room_code=room.code, players=[Player(username="solo")])
 
         with pytest.raises(InvalidRoomStateError):
             match.start(game_rules)
