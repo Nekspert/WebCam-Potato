@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-from app.domain.entities import Player
+from app.application.dto.read_models.room_player_record import RoomPlayerRecord
 from app.domain.enums import RoomState
 from app.domain.value_objects import PlayerId, RoomCode
 
@@ -12,6 +12,6 @@ class RoomRecord:
     host_player_id: PlayerId
     status: RoomState
     max_players: int
-    players: list[Player]
+    players: list[RoomPlayerRecord]
     created_at: datetime
     expires_at: datetime

@@ -248,6 +248,7 @@ class GameRulesConfig(Settings):
     max_players: int = Field(default=2, ge=2)
     match_duration: int = Field(default=90, ge=1)
     room_existing_timeout: int = Field(default=360, ge=0)
+    rooms_per_minute: int = Field(default=5, ge=1)
     join_room_timeout: int = Field(default=5, ge=0)
     grace_reconnect: int = Field(default=10, ge=0)
 
