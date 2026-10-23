@@ -1,0 +1,50 @@
+name: Python application
+
+on:
+  push:
+    branches: [ "master", "dev", "backend" ]
+  pull_request:
+    branches: [ "master", "dev", "backend" ]
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Install poetry
+        run: pipx install poetry
+
+      - name: Set up python 3.12
+        uses: actions/setup-python@v7
+        with:
+          "python-version": "3.12"
+          "cache": "poetry"
+
+      - name: Install dependencies
+        run: poetry install --with dev --no-interaction
+
+      - name: Cache QA tools internals
+        uses: actions/cache@v6
+        with:
+          "path": |
+                .ruff_cache
+                .mypy_cache
+                .pytest_cache
+          "key": ${{ runner.os }}-qa-cache-${{ github.sha }}
+          "restore-keys": |
+                ${{ runner.os }}-qa-cache-
+
+      - name: Run ruff check
+        run: poetry run ruff check .
+
+      - name: Run ruff format
+        run: poetry run ruff format --check .
+        
+      - name: Run mypy
+        run: poetry run mypy .
+
+      - name: run tests
+        run: poetry run pytest     
