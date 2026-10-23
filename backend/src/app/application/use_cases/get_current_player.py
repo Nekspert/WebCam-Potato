@@ -21,18 +21,18 @@ class GetCurrentPlayerUseCase:
         existing = await self._players.find_by_id(player_id)
 
         if existing is not None:
-            record = existing
+            player = existing
         else:
             raise UnauthenticatedError(message="Unknown player identity")
 
         current_room = await self._rooms.find_active_by_player(player_id)
 
         return PlayerProfileResult(
-            player_id=record.player_id.value,
-            username=record.username.value,
-            wins=record.wins,
-            losses=record.losses,
-            matches_played=record.matches_played,
-            created_at=record.created_at,
+            player_id=player.player_id.value,
+            username=player.username.value,
+            wins=player.wins,
+            losses=player.losses,
+            matches_played=player.matches_played,
+            created_at=player.created_at,
             current_room_code=current_room.code.value if current_room else None,
         )

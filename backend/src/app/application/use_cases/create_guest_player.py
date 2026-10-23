@@ -21,15 +21,15 @@ class CreateGuestPlayerUseCase:
         is_new = existing is None
 
         if existing is None:
-            record = await self._players.create(Player(username=username))
+            player = await self._players.create(Player(username=username))
         else:
-            record = existing
+            player = existing
 
-        token = self._tokens.issue(player_id=record.player_id, username=record.username)
+        token = self._tokens.issue(player_id=player.player_id, username=player.username)
         return GuestPlayerResult(
-            player_id=record.player_id.value,
-            username=record.username.value,
+            player_id=player.player_id.value,
+            username=player.username.value,
             token=token,
-            created_at=record.created_at,
+            created_at=player.created_at,
             is_new=is_new,
         )
