@@ -8,15 +8,14 @@ from typing import TYPE_CHECKING, final
 
 from app.core.config import GameRulesConfig
 
-from .cursor import Cursor
-from .player import Player
-from .potato import Potato
 from ..enums import CursorInputResult, FinishReason, MatchState
 from ..events import GoalScored, MatchFinished, Respawn
 from ..exceptions import InvalidRoomStateError
 from ..services.physics import advance_potato
 from ..value_objects import Geometry, MatchId, PlayerId, Position, RoomCode, Velocity
-
+from .cursor import Cursor
+from .player import Player
+from .potato import Potato
 
 if TYPE_CHECKING:
     from .room import Room
@@ -52,7 +51,9 @@ class Match:
     finish_reason: FinishReason | None = None
     draw: bool = False
     created_at: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.UTC))
-    _rng: random.Random = field(default_factory=random.Random, repr=False, compare=False)
+    _rng: random.Random = field(
+        default_factory=random.Random, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         if isinstance(self.match_id, str):
@@ -74,10 +75,15 @@ class Match:
         if room.player_count < room.max_players:
             raise InvalidRoomStateError(
                 message=f"Cannot create match: need {room.max_players} players",
-                details={"room_code": str(room.code), "player_count": room.player_count},
+                details={
+                    "room_code": str(room.code),
+                    "player_count": room.player_count,
+                },
             )
 
-        return cls(room_code=room.code, players=list(room.players), state=MatchState.WAITING)
+        return cls(
+            room_code=room.code, players=list(room.players), state=MatchState.WAITING
+        )
 
     @property
     def is_waiting(self) -> bool:
@@ -125,7 +131,9 @@ class Match:
             return PlayerId(value)
         if isinstance(value, Player):
             return value.id
-        raise ValueError("PlayerId must be a valid string, Player instance or PlayerId instance")
+        raise ValueError(
+            "PlayerId must be a valid string, Player instance or PlayerId instance"
+        )
 
     def start(self, rules: GameRulesConfig, now: dt.datetime | None = None) -> None:
         """Turn a WAITING match into an ACTIVE one (``docs/game-rules.md`` §4)."""
@@ -151,7 +159,9 @@ class Match:
             cursor_radius=rules.cursor_radius,
         )
         self.cursors = [
-            Cursor(player_id=player_id, position=self._initial_cursor_position(player_id))
+            Cursor(
+                player_id=player_id, position=self._initial_cursor_position(player_id)
+            )
             for player_id in self.player_ids
         ]
         self.score = {player_id: 0 for player_id in self.player_ids}
@@ -252,11 +262,18 @@ class Match:
                 self.score[conceded_by] = self.score.get(conceded_by, 0) + 1
                 scored_by = next(pid for pid in self.player_ids if pid != conceded_by)
                 events.append(
-                    GoalScored(scored_by=scored_by, conceded_by=conceded_by, score=self._scores())
+                    GoalScored(
+                        scored_by=scored_by,
+                        conceded_by=conceded_by,
+                        score=self._scores(),
+                    )
                 )
                 self._begin_respawn()
                 events.append(
-                    Respawn(potato=self.geometry.arena.center, delay_ms=rules.respawn_delay_ms)
+                    Respawn(
+                        potato=self.geometry.arena.center,
+                        delay_ms=rules.respawn_delay_ms,
+                    )
                 )
 
         if self.is_time_over:
@@ -276,13 +293,17 @@ class Match:
         scores = self._scores()
         distinct = set(scores.values())
         if len(distinct) <= 1:
-            return self._finalize(FinishReason.TIMER, winner_id=None, loser_id=None, draw=True)
+            return self._finalize(
+                FinishReason.TIMER, winner_id=None, loser_id=None, draw=True
+            )
 
         min_score = min(scores.values())
         max_score = max(scores.values())
         winner_id = next(pid for pid, value in scores.items() if value == min_score)
         loser_id = next(pid for pid, value in scores.items() if value == max_score)
-        return self._finalize(FinishReason.TIMER, winner_id=winner_id, loser_id=loser_id, draw=False)
+        return self._finalize(
+            FinishReason.TIMER, winner_id=winner_id, loser_id=loser_id, draw=False
+        )
 
     def timeout(self) -> MatchFinished:
         """Backwards-friendly alias for ``finish_by_timer``."""
@@ -306,14 +327,18 @@ class Match:
             )
 
         winner_id = next(pid for pid in self.player_ids if pid != leaver)
-        return self._finalize(FinishReason.FORFEIT, winner_id=winner_id, loser_id=leaver, draw=False)
+        return self._finalize(
+            FinishReason.FORFEIT, winner_id=winner_id, loser_id=leaver, draw=False
+        )
 
     def abort(self) -> MatchFinished | None:
         """Both players left / host closed the room: no result, not persisted (§11)."""
 
         if self.is_finished:
             return None
-        return self._finalize(FinishReason.ABORTED, winner_id=None, loser_id=None, draw=False)
+        return self._finalize(
+            FinishReason.ABORTED, winner_id=None, loser_id=None, draw=False
+        )
 
     def to_game_state(self) -> dict:
         """Serialize the current tick for the ``game_state`` event (``§2.6``)."""
@@ -353,7 +378,9 @@ class Match:
                 details={"current_state": self.state.value},
             )
 
-        self.state = MatchState.ABORTED if reason is FinishReason.ABORTED else MatchState.ENDED
+        self.state = (
+            MatchState.ABORTED if reason is FinishReason.ABORTED else MatchState.ENDED
+        )
         self.finish_reason = reason
         self.winner_id = winner_id
         self.loser_id = loser_id
@@ -371,7 +398,9 @@ class Match:
         )
 
     def _scores(self) -> dict[PlayerId, int]:
-        return {player_id: self.score.get(player_id, 0) for player_id in self.player_ids}
+        return {
+            player_id: self.score.get(player_id, 0) for player_id in self.player_ids
+        }
 
     def _basket_hit(self, position: Position):
         assert self.geometry is not None
@@ -398,7 +427,9 @@ class Match:
         angle = self._rng.uniform(0.0, 2.0 * math.pi)
         speed = self.rules.potato_base_speed
         self.potato.update_position(self.geometry.arena.center)
-        self.potato.update_velocity(Velocity(math.cos(angle) * speed, math.sin(angle) * speed))
+        self.potato.update_velocity(
+            Velocity(math.cos(angle) * speed, math.sin(angle) * speed)
+        )
         self.respawn_remaining_sec = 0.0
 
     def _begin_respawn(self) -> None:
