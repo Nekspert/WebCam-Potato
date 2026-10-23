@@ -10,6 +10,10 @@ jobs:
   test-and-lint:
     runs-on: ubuntu-latest
 
+    defaults:
+      run:
+        working-directory: backend
+
     steps:
       - name: Check out code
         uses: actions/checkout@v7
@@ -22,6 +26,7 @@ jobs:
         with:
           "python-version": "3.12"
           "cache": "poetry"
+          "cache-dependency-path": backend/poetry.lock
 
       - name: Install dependencies
         run: poetry install --with dev --no-interaction
@@ -30,9 +35,9 @@ jobs:
         uses: actions/cache@v6
         with:
           "path": |
-                .ruff_cache
-                .mypy_cache
-                .pytest_cache
+                backend/.ruff_cache
+                backend/.mypy_cache
+                backend/.pytest_cache
           "key": ${{ runner.os }}-qa-cache-${{ github.sha }}
           "restore-keys": |
                 ${{ runner.os }}-qa-cache-
