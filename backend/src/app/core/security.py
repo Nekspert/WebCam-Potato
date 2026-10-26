@@ -73,10 +73,10 @@ def decode_token(token: str) -> dict[str, Any]:
     """Verify signature, issuer, audience and expiry return the claims."""
 
     try:
-        return jwt.encode(
+        return jwt.decode(
             token,
             key=_public_key(),
-            algorithm=get_security_config().jwt_algorithm,
+            algorithms=[get_security_config().jwt_algorithm],
             issuer=get_security_config().jwt_issuer,
             audience=get_security_config().jwt_audience,
             leeway=get_security_config().jwt_leeway_seconds,
