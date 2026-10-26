@@ -2,8 +2,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from app.application.dto.commands import CreateRoomCommand
-from app.application.dto.results import RoomCreated
-from app.application.dto.results.room_created import RoomPlayerResult
+from app.application.dto.results import RoomCreatedResult, RoomPlayerResult
 from app.application.exceptions import (
     AlreadyInRoomError,
     TooManyRequestsError,
@@ -34,7 +33,7 @@ class CreateRoomUseCase:
     _frontend: FrontendConfig
     _rules: GameRulesConfig
 
-    async def execute(self, command: CreateRoomCommand) -> RoomCreated:
+    async def execute(self, command: CreateRoomCommand) -> RoomCreatedResult:
         player_id = PlayerId(command.player_id)
 
         window_sec = 60
@@ -79,7 +78,7 @@ class CreateRoomUseCase:
         )
         record = await self._rooms.create(room)
 
-        return RoomCreated(
+        return RoomCreatedResult(
             room_code=record.code.value,
             host_player_id=record.host_player_id.value,
             status=record.status.value,
