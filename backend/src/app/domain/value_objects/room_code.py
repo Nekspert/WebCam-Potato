@@ -4,7 +4,6 @@ import string
 from dataclasses import dataclass
 from typing import final
 
-
 _ROOM_CODE_PATTERN = re.compile(r"^[A-Z0-9]{4}$")
 
 

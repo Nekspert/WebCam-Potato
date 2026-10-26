@@ -74,7 +74,9 @@ class Geometry:
                     player_id=player_id,
                     start_angle_deg=start_angle,
                     end_angle_deg=end_angle,
-                    basket=Basket(owner_id=player_id, center=basket_center, radius=basket_radius),
+                    basket=Basket(
+                        owner_id=player_id, center=basket_center, radius=basket_radius
+                    ),
                 )
             )
 
@@ -99,7 +101,10 @@ class Geometry:
                     "start_angle_deg": sector.start_angle_deg,
                     "end_angle_deg": sector.end_angle_deg,
                     "basket": {
-                        "center": {"x": sector.basket.center.x, "y": sector.basket.center.y},
+                        "center": {
+                            "x": sector.basket.center.x,
+                            "y": sector.basket.center.y,
+                        },
                         "radius": sector.basket.radius,
                     },
                 }

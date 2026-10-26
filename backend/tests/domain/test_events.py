@@ -4,7 +4,6 @@ from app.domain.enums import FinishReason
 from app.domain.events import GoalScored, MatchFinished, Respawn
 from app.domain.value_objects import MatchId, PlayerId, Position
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -12,7 +11,9 @@ class TestGoalScored:
     def test_holds_credit_and_score(self) -> None:
         scorer, conceded = PlayerId.generate(), PlayerId.generate()
 
-        event = GoalScored(scored_by=scorer, conceded_by=conceded, score={scorer: 0, conceded: 1})
+        event = GoalScored(
+            scored_by=scorer, conceded_by=conceded, score={scorer: 0, conceded: 1}
+        )
 
         assert event.scored_by == scorer
         assert event.conceded_by == conceded
@@ -30,7 +31,9 @@ class TestRespawn:
 
 class TestMatchFinished:
     def test_draw_defaults_to_no_winner(self) -> None:
-        event = MatchFinished(match_id=MatchId.generate(), reason=FinishReason.TIMER, score={})
+        event = MatchFinished(
+            match_id=MatchId.generate(), reason=FinishReason.TIMER, score={}
+        )
 
         assert event.winner_id is None
         assert event.loser_id is None

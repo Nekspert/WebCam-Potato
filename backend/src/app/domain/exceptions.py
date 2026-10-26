@@ -6,7 +6,9 @@ class DomainError(Exception):
 
     code: str = "DOMAIN_ERROR"
 
-    def __init__(self, message: str | None = None, details: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self, message: str | None = None, details: dict[str, Any] | None = None
+    ) -> None:
         self.message = message or self.__class__.__name__
 
         super().__init__(self.message)
@@ -36,6 +38,12 @@ class RoomClosedError(DomainError):
     """Room is already in a match or has been closed."""
 
     code = "ROOM_CLOSED"
+
+
+class NotInRoomError(DomainError):
+    """Player is not a member of the room."""
+
+    code = "NOT_IN_ROOM"
 
 
 class InvalidRoomStateError(DomainError):

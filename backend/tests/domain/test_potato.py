@@ -3,7 +3,6 @@ import pytest
 from app.domain.entities import Potato
 from app.domain.value_objects import Position, Velocity
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -17,7 +16,7 @@ def test_defaults() -> None:
 
 
 def test_accepts_tuples() -> None:
-    potato = Potato(position=(0.2, 0.3), velocity=(0.4, 0.5))
+    potato = Potato(position=(0.2, 0.3), velocity=(0.4, 0.5))  # type: ignore[arg-type]
 
     assert isinstance(potato.position, Position)
     assert isinstance(potato.velocity, Velocity)
@@ -45,7 +44,10 @@ def test_equality_by_id() -> None:
 
 
 def test_repr_has_no_holder() -> None:
-    potato = Potato(position=(0.1, 0.2), velocity=(0.3, 0.4))
+    potato = Potato(
+        position=Position(0.1, 0.2),
+        velocity=Velocity(0.3, 0.4),
+    )
 
     text = repr(potato)
 

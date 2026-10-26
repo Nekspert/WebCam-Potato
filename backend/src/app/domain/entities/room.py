@@ -4,11 +4,16 @@ import datetime as dt
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, final
 
+from ..enums import AvatarMode, RoomState
+from ..exceptions import (
+    InvalidRoomStateError,
+    NotInRoomError,
+    RoomClosedError,
+    RoomFullError,
+    UsernameTakenError,
+)
+from ..value_objects import PlayerId, RoomCode, RoomMember, Username
 from .player import Player
-from ..enums import RoomState
-from ..exceptions import InvalidRoomStateError, RoomClosedError, RoomFullError, UsernameTakenError
-from ..value_objects import RoomCode, Username
-
 
 if TYPE_CHECKING:
     from .match import Match
@@ -19,18 +24,50 @@ if TYPE_CHECKING:
 class Room:
     """Entity: room."""
 
+    host_player_id: PlayerId
     code: RoomCode = field(default_factory=RoomCode.generate)
-    players: list[Player] = field(default_factory=list)
+    members: list[RoomMember] = field(default_factory=list)
     state: RoomState = field(default_factory=lambda: RoomState.WAITING)
     max_players: int = 2
     created_at: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.UTC))
+    expires_at: dt.datetime = field(kw_only=True)
     current_match_id: str | None = None
+
+    @classmethod
+    def create(
+        cls,
+        player: Player,
+        *,
+        avatar_mode: AvatarMode,
+        ttl: dt.timedelta,
+        code: RoomCode | None = None,
+        created_at: dt.datetime | None = None,
+        max_players: int = 2,
+    ) -> Room:
+        created = created_at if created_at is not None else dt.datetime.now(dt.UTC)
+
+        return cls(
+            host_player_id=player.id,
+            code=code if code is not None else RoomCode.generate(),
+            members=[RoomMember(player=player, ready=False, avatar_mode=avatar_mode)],
+            max_players=max_players,
+            created_at=created,
+            expires_at=created + ttl,
+        )
 
     def __post_init__(self) -> None:
         if self.max_players < 2:
             raise ValueError("max_players must be >= 2")
+        if self.expires_at < self.created_at:
+            raise ValueError("expires_at must not precede created_at")
         if isinstance(self.code, str):
             self.code = RoomCode(self.code)
+        if isinstance(self.host_player_id, str):
+            self.host_player_id = PlayerId(self.host_player_id)
+
+    @property
+    def players(self) -> list[Player]:
+        return [m.player for m in self.members]
 
     @property
     def is_waiting(self) -> bool:
@@ -46,24 +83,39 @@ class Room:
 
     @property
     def is_full(self) -> bool:
-        return len(self.players) >= self.max_players
+        return len(self.members) >= self.max_players
 
     @property
     def player_count(self) -> int:
-        return len(self.players)
+        return len(self.members)
+
+    def is_host(self, player_id: PlayerId) -> bool:
+        return self.host_player_id == player_id
+
+    def mark_ready(self, player_id: PlayerId, ready: bool) -> None:
+        member = next(
+            (m for m in self.members if m.player.id == player_id),
+            None,
+        )
+        if member is None:
+            raise NotInRoomError(
+                message="Cannot change readiness of a player who is not in the room",
+                details={"room_code": str(self.code), "player_id": player_id.value},
+            )
+        member.ready = ready
 
     def has_player_by_username(self, username: Username | str) -> bool:
         normalized = username if isinstance(username, Username) else Username(username)
-        return any(player.username == normalized for player in self.players)
+        return any(member.player.username == normalized for member in self.members)
 
     def get_player_by_username(self, username: Username | str) -> Player | None:
         normalized = username if isinstance(username, Username) else Username(username)
-        for player in self.players:
-            if player.username == normalized:
-                return player
+        for member in self.members:
+            if member.player.username == normalized:
+                return member.player
         return None
 
-    def add_player(self, player: Player) -> None:
+    def add_player(self, player: Player, *, avatar_mode: AvatarMode) -> None:
         if self.is_finished:
             raise RoomClosedError(
                 message="Cannot join a closed room",
@@ -77,27 +129,39 @@ class Room:
         if self.has_player_by_username(player.username):
             raise UsernameTakenError(
                 message=f"Username '{player.username.value}' is already taken in this room",
-                details={"room_code": str(self.code), "username": player.username.value},
+                details={
+                    "room_code": str(self.code),
+                    "username": player.username.value,
+                },
             )
         if self.is_full:
             raise RoomFullError(
                 message=f"Room is full ({self.max_players}/{self.max_players})",
                 details={"room_code": str(self.code), "max_players": self.max_players},
             )
-        self.players.append(player)
+        self.members.append(
+            RoomMember(player=player, ready=False, avatar_mode=avatar_mode)
+        )
 
-    def start_match(self) -> "Match":
+    def start_match(self) -> Match:
         from app.domain.entities.match import Match
 
         if not self.is_waiting:
             raise InvalidRoomStateError(
                 message="Can start match only from WAITING state",
-                details={"room_code": str(self.code), "current_state": self.state.value},
+                details={
+                    "room_code": str(self.code),
+                    "current_state": self.state.value,
+                },
             )
         if self.player_count < self.max_players:
             raise InvalidRoomStateError(
                 message=f"Need exactly {self.max_players} players to start match",
-                details={"room_code": str(self.code), "player_count": self.player_count, "required": self.max_players},
+                details={
+                    "room_code": str(self.code),
+                    "player_count": self.player_count,
+                    "required": self.max_players,
+                },
             )
 
         match = Match.create_from_room(self)
@@ -113,7 +177,7 @@ class Room:
         self.current_match_id = None
 
     def remove_player(self, player: Player) -> None:
-        self.players = [p for p in self.players if p.id != player.id]
+        self.members = [p for p in self.members if p.player.id != player.id]
         if self.is_running:
             self.close()
 

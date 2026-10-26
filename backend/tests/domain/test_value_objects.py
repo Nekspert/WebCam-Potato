@@ -1,8 +1,16 @@
+from dataclasses import FrozenInstanceError
+
 import pytest
 
 from app.domain.exceptions import InvalidUsernameError
-from app.domain.value_objects import MatchId, PlayerId, Position, RoomCode, Username, Velocity
-
+from app.domain.value_objects import (
+    MatchId,
+    PlayerId,
+    Position,
+    RoomCode,
+    Username,
+    Velocity,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -102,8 +110,8 @@ class TestPosition:
 
     def test_immutable(self) -> None:
         p = Position(1, 2)
-        with pytest.raises(Exception):
-            p.x = 5
+        with pytest.raises(FrozenInstanceError):
+            p.x = 5  # type: ignore[misc]
 
     def test_add(self) -> None:
         p1 = Position(1, 2)
@@ -112,7 +120,7 @@ class TestPosition:
 
     def test_add_rejects_other_types(self) -> None:
         with pytest.raises(TypeError):
-            Position(1, 2) + (3, 4)
+            Position(1, 2) + (3, 4)  # type: ignore[operator]
 
     def test_distance_to(self) -> None:
         assert Position(0, 0).distance_to(Position(3, 4)) == 5.0
@@ -131,8 +139,8 @@ class TestVelocity:
 
     def test_immutable(self) -> None:
         v = Velocity(1, 1)
-        with pytest.raises(Exception):
-            v.vx = 0
+        with pytest.raises(FrozenInstanceError):
+            v.vx = 0  # type: ignore[misc]
 
     def test_speed(self) -> None:
         assert Velocity(3, 4).speed == 5.0

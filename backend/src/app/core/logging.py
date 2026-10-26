@@ -18,20 +18,16 @@ def get_logging_config() -> dict[str, Any]:
     return {
         "version": 1,
         "disable_existing_loggers": False,
-
         "formatters": {
             "default": formatter,
         },
-
         "handlers": {
             "default": handler,
         },
-
         "root": {
             "level": get_logging_settings().log_level_value,
             "handlers": ["default"],
         },
-
         "loggers": {
             "uvicorn": {
                 "level": get_logging_settings().log_level_value,
@@ -48,13 +44,11 @@ def get_logging_config() -> dict[str, Any]:
                 "handlers": ["default"],
                 "propagate": False,
             },
-
             "sqlalchemy.engine": {
                 "level": "INFO",  # WARNING
                 "handlers": [],
                 "propagate": True,
             },
-
             "alembic": {
                 "level": "INFO",
                 "handlers": [],

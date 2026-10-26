@@ -1,132 +1,208 @@
-from typing import Callable
+import datetime as dt
+from collections.abc import Callable
 
 import pytest
 
 from app.domain.entities import Player, Room
-from app.domain.enums import RoomState
-from app.domain.exceptions import InvalidRoomStateError, RoomClosedError, RoomFullError, UsernameTakenError
-from app.domain.value_objects import RoomCode
-
+from app.domain.enums import AvatarMode, RoomState
+from app.domain.exceptions import (
+    InvalidRoomStateError,
+    NotInRoomError,
+    RoomClosedError,
+    RoomFullError,
+    UsernameTakenError,
+)
+from app.domain.value_objects import PlayerId, RoomCode, Username
 
 pytestmark = pytest.mark.unit
 
 
+NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+TTL = dt.timedelta(minutes=6)
+
+
+def _room(max_players: int = 2) -> Room:
+    return Room.create(
+        Player(username=Username("alice")),
+        avatar_mode=AvatarMode.WEBCAM,
+        ttl=TTL,
+        max_players=max_players,
+    )
+
+
 class TestRoomBasics:
     def test_defaults(self) -> None:
-        r = Room()
+        r = _room()
 
         assert isinstance(r.code, RoomCode)
         assert r.state == RoomState.WAITING
         assert r.max_players == 2
-        assert r.players == []
         assert r.current_match_id is None
 
+    def test_host_is_first_member_not_ready(self) -> None:
+        alice = Player(username=Username("alice"))
+
+        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM, ttl=TTL)
+
+        assert r.host_player_id == alice.id
+        assert r.is_host(alice.id) is True
+        assert r.player_count == 1
+        assert r.members[0].player == alice
+        assert r.members[0].ready is False
+        assert r.members[0].avatar_mode is AvatarMode.WEBCAM
+
     def test_accepts_str_code(self) -> None:
-        r = Room(code="ab12")
+        r = Room.create(
+            Player(username=Username("alice")),
+            avatar_mode=AvatarMode.WEBCAM,
+            ttl=TTL,
+            code="ab12",  # type: ignore[arg-type]
+        )
 
         assert r.code.value == "AB12"
 
+    def test_accepts_created_at(self) -> None:
+        r = Room.create(
+            Player(username=Username("alice")),
+            avatar_mode=AvatarMode.WEBCAM,
+            ttl=TTL,
+            created_at=NOW,
+        )
+
+        assert r.created_at == NOW
+
+    def test_expires_after_ttl(self) -> None:
+        r = Room.create(
+            Player(username=Username("alice")),
+            avatar_mode=AvatarMode.WEBCAM,
+            ttl=dt.timedelta(seconds=360),
+            created_at=NOW,
+        )
+
+        assert r.expires_at == NOW + dt.timedelta(seconds=360)
+
+    def test_rejects_negative_ttl(self) -> None:
+        with pytest.raises(ValueError):
+            Room.create(
+                Player(username=Username("alice")),
+                avatar_mode=AvatarMode.WEBCAM,
+                ttl=dt.timedelta(seconds=-1),
+            )
+
     def test_properties(self) -> None:
-        r = Room()
+        r = _room()
 
         assert r.is_full is False
-        assert r.player_count == 0
+        assert r.player_count == 1
         assert r.is_finished is False
         assert r.is_running is False
         assert r.is_waiting is True
 
     def test_max_players_must_be_positive(self) -> None:
         with pytest.raises(ValueError):
-            Room(max_players=0)
+            Room.create(
+                Player(username=Username("alice")),
+                avatar_mode=AvatarMode.WEBCAM,
+                ttl=TTL,
+                max_players=0,
+            )
+
+
+class TestRoomReady:
+    def test_mark_ready_for_member(self) -> None:
+        alice = Player(username=Username("alice"))
+        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM, ttl=TTL)
+
+        r.mark_ready(alice.id, True)
+
+        assert r.members[0].ready is True
+
+        r.mark_ready(alice.id, False)
+
+        assert r.members[0].ready is False
+
+    def test_mark_ready_for_stranger_raises(self) -> None:
+        r = _room()
+
+        with pytest.raises(NotInRoomError):
+            r.mark_ready(PlayerId.generate(), True)
 
 
 class TestRoomAddPlayer:
-    def test_add_two_players_ok(self) -> None:
-        r = Room()
-        p1 = Player(username="alice")
-        p2 = Player(username="bob")
+    def test_add_player_joins_not_ready(self) -> None:
+        alice = Player(username=Username("alice"))
+        bob = Player(username=Username("bob"))
+        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM, ttl=TTL)
 
-        r.add_player(p1)
-        r.add_player(p2)
+        r.add_player(bob, avatar_mode=AvatarMode.AVATAR)
 
         assert r.player_count == 2
         assert r.is_full is True
+        assert r.members[1].player == bob
+        assert r.members[1].ready is False
+        assert r.members[1].avatar_mode is AvatarMode.AVATAR
 
     def test_cannot_add_when_closed(self) -> None:
-        r = Room()
-        p1 = Player(username="alice")
-
+        r = _room()
         r.close()
 
         with pytest.raises(RoomClosedError):
-            r.add_player(p1)
+            r.add_player(
+                Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM
+            )
 
     def test_cannot_add_when_in_match(self) -> None:
-        r = Room()
-        p1 = Player(username="alice")
-        p2 = Player(username="bob")
-        p3 = Player(username="tim")
-
-        r.add_player(p1)
-        r.add_player(p2)
+        r = _room()
+        r.add_player(Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM)
         r.start_match()
 
         with pytest.raises(InvalidRoomStateError):
-            r.add_player(p3)
+            r.add_player(
+                Player(username=Username("tim")), avatar_mode=AvatarMode.WEBCAM
+            )
 
     def test_username_taken(self) -> None:
-        r = Room()
-        p1 = Player(username="alice")
-
-        r.add_player(p1)
+        r = _room()
 
         with pytest.raises(UsernameTakenError):
-            r.add_player(p1)
+            r.add_player(
+                Player(username=Username("alice")), avatar_mode=AvatarMode.WEBCAM
+            )
 
     def test_room_full(self) -> None:
-        r = Room()
-        p1 = Player(username="alice")
-        p2 = Player(username="bob")
-        p3 = Player(username="tim")
-
-        r.add_player(p1)
-        r.add_player(p2)
+        r = _room()
+        r.add_player(Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM)
 
         with pytest.raises(RoomFullError):
-            r.add_player(p3)
+            r.add_player(
+                Player(username=Username("tim")), avatar_mode=AvatarMode.WEBCAM
+            )
 
     def test_has_player_by_username(self) -> None:
-        r = Room()
-        p1 = Player(username="alice")
-
-        r.add_player(p1)
+        r = _room()
 
         assert r.has_player_by_username("alice")
         assert not r.has_player_by_username("bob")
 
     def test_get_player_by_username(self) -> None:
-        r = Room()
-        p1 = Player(username="alice")
+        alice = Player(username=Username("alice"))
+        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM, ttl=TTL)
 
-        r.add_player(p1)
-
-        assert p1 == r.get_player_by_username("alice")
+        assert alice == r.get_player_by_username("alice")
         assert None is r.get_player_by_username("bob")
 
 
 class TestRoomLifecycle:
     def setup_method(self, method: Callable) -> None:
-        self.r = Room()
+        self.r = _room()
 
     def teardown_method(self, method: Callable) -> None:
         del self.r
 
     def test_start_match_requires_waiting(self) -> None:
-        p1 = Player(username="alice")
-        p2 = Player(username="bob")
-
-        self.r.add_player(p1)
-        self.r.add_player(p2)
+        self.r.add_player(
+            Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM
+        )
 
         self.r.start_match()
 
@@ -134,19 +210,13 @@ class TestRoomLifecycle:
             self.r.start_match()
 
     def test_start_match_requires_two_players(self) -> None:
-        p1 = Player(username="alice")
-
-        self.r.add_player(p1)
-
         with pytest.raises(InvalidRoomStateError):
             self.r.start_match()
 
     def test_start_match_sets_state_and_match_id(self) -> None:
-        p1 = Player(username="alice")
-        p2 = Player(username="bob")
-
-        self.r.add_player(p1)
-        self.r.add_player(p2)
+        self.r.add_player(
+            Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM
+        )
 
         match = self.r.start_match()
 
@@ -162,25 +232,20 @@ class TestRoomLifecycle:
         assert self.r.is_finished is True
 
     def test_remove_player_from_waiting(self) -> None:
-        p1 = Player(username="alice")
+        alice = self.r.members[0].player
 
-        self.r.add_player(p1)
-
-        self.r.remove_player(p1)
+        self.r.remove_player(alice)
 
         assert self.r.player_count == 0
         assert self.r.is_waiting is True
 
     def test_remove_player_from_in_match_closes_room(self) -> None:
-        p1 = Player(username="alice")
-        p2 = Player(username="bob")
-
-        self.r.add_player(p1)
-        self.r.add_player(p2)
+        bob = Player(username=Username("bob"))
+        self.r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
 
         self.r.start_match()
 
-        self.r.remove_player(p1)
+        self.r.remove_player(bob)
 
         assert self.r.is_finished is True
         assert self.r.current_match_id is None

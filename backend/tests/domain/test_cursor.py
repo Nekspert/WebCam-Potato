@@ -5,7 +5,6 @@ import pytest
 from app.domain.entities import Cursor
 from app.domain.value_objects import PlayerId, Position, Velocity
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -26,7 +25,10 @@ class TestCursorBasics:
     def test_coerces_str_player_id_and_tuple_position(self) -> None:
         player_id = PlayerId.generate()
 
-        cursor = Cursor(player_id=player_id.value, position=(0.1, 0.2))
+        cursor = Cursor(
+            player_id=player_id.value,  # type: ignore[arg-type]
+            position=(0.1, 0.2),  # type: ignore[arg-type]
+        )
 
         assert isinstance(cursor.player_id, PlayerId)
         assert cursor.position == Position(0.1, 0.2)

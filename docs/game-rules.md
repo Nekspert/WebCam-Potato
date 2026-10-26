@@ -43,6 +43,7 @@
 | `max_players` | `GAME_MAX_PLAYERS` | 2 | 1v1 в v1 (N>2 — v2) |
 | `match_duration` | `GAME_MATCH_DURATION` | 90 | сек — длительность матча |
 | `room_existing_timeout` | `GAME_ROOM_EXISTING_TIMEOUT` | 360 | сек — жизнь пустой комнаты |
+| `rooms_per_minute` | `GAME_ROOMS_PER_MINUTE` | 5 | попыток `POST /rooms` на игрока за окно 60 с (лимит создания комнат, §1.4) |
 | `join_room_timeout` | `GAME_JOIN_ROOM_TIMEOUT` | 5 | сек — ожидание `join_room` после WS-open |
 | `grace_reconnect` | `GAME_GRACE_RECONNECT` | 10 | сек — окно переподключения |
 | `tick_rate` | `GAME_TICK_RATE` | 60 | тиков/с |

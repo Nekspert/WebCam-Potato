@@ -2,12 +2,11 @@ import logging
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import cast, Final, get_args, Literal
+from typing import Final, Literal, cast, get_args
 from urllib.parse import quote
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 LOG_DEFAULT_FORMAT = (
     "[%(asctime)s] #%(levelname)-8s %(filename)s:%(lineno)d - %(name)s - %(message)s"
@@ -40,7 +39,7 @@ APP_ENV: Final[AppEnv] = _resolve_app_env()
 
 
 def _settings_config(env_prefix: str | None = None) -> SettingsConfigDict:
-    f"""Dotenv layers, lowest priority first: ``.env`` then ``.env.{APP_ENV}``."""
+    """Dotenv layers, lowest priority first: ``.env`` then ``.env.{APP_ENV}``."""
 
     return SettingsConfigDict(
         env_file=(BASE_DIR / ".env", BASE_DIR / f".env.{APP_ENV}"),
@@ -170,8 +169,12 @@ class SecurityConfig(Settings):
     jwt_public_key_filename: str = "jwt_public.pem"
     jwt_ttl_seconds: int = Field(default=900, ge=60, le=86400)
     jwt_issuer: str = "webcam-potato-backend"  # distinguish tokens from different environments/services
-    jwt_audience: str = "webcam-potato-client"  # issued for one client must not be accepted by another
-    jwt_leeway_seconds: int = Field(default=5, ge=0, le=10)  # permissible time offset when validating exp/iat
+    jwt_audience: str = (
+        "webcam-potato-client"  # issued for one client must not be accepted by another
+    )
+    jwt_leeway_seconds: int = Field(
+        default=5, ge=0, le=10
+    )  # permissible time offset when validating exp/iat
 
     @field_validator("jwt_keys_dir", mode="after")
     @classmethod
@@ -188,7 +191,9 @@ class SecurityConfig(Settings):
 
     @property
     def keys_present(self) -> bool:
-        return self.jwt_private_key_path.is_file() and self.jwt_public_key_path.is_file()
+        return (
+            self.jwt_private_key_path.is_file() and self.jwt_public_key_path.is_file()
+        )
 
 
 class TURNConfig(Settings):
@@ -212,7 +217,9 @@ class TURNConfig(Settings):
     turn_static_auth_secret: str = ""  # shared HMAC secret with coturn
     turn_urls: list[str] = []  # TURN server URLs (turn:// or turns://)
     stun_urls: list[str] = ["stun:stun.l.google.com:19302"]  # STUN server URLs
-    turn_ttl: int = Field(default=600, ge=60, le=3600)  # TURN credential lifetime (seconds)
+    turn_ttl: int = Field(
+        default=600, ge=60, le=3600
+    )  # TURN credential lifetime (seconds)
     turn_credential_type: Literal["password"] = "password"  # TURN credential type
 
     @model_validator(mode="after")
@@ -220,7 +227,9 @@ class TURNConfig(Settings):
         if not self.turn_enabled:
             return self
         if not self.turn_static_auth_secret:
-            raise ValueError("TURN_STATIC_AUTH_SECRET is required when TURN_ENABLED=true")
+            raise ValueError(
+                "TURN_STATIC_AUTH_SECRET is required when TURN_ENABLED=true"
+            )
         if not self.turn_urls:
             raise ValueError("TURN_URLS is required when TURN_ENABLED=true")
         return self
@@ -248,6 +257,7 @@ class GameRulesConfig(Settings):
     max_players: int = Field(default=2, ge=2)
     match_duration: int = Field(default=90, ge=1)
     room_existing_timeout: int = Field(default=360, ge=0)
+    rooms_per_minute: int = Field(default=5, ge=1)
     join_room_timeout: int = Field(default=5, ge=0)
     grace_reconnect: int = Field(default=10, ge=0)
 
@@ -350,10 +360,15 @@ class Config(BaseModel):
             )
 
         if not self.turn.turn_enabled:
-            problems.append("TURN_ENABLED must be true (peers cannot connect behind NAT)")
+            problems.append(
+                "TURN_ENABLED must be true (peers cannot connect behind NAT)"
+            )
 
         if problems:
-            raise ValueError("APP_ENV=prod, but the configuration is invalid:\n- " + "\n- ".join(problems))
+            raise ValueError(
+                "APP_ENV=prod, but the configuration is invalid:\n- "
+                + "\n- ".join(problems)
+            )
 
         return self
 
