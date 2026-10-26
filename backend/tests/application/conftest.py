@@ -4,11 +4,19 @@ import pytest
 
 from app.application.dto.read_models import PlayerRecord
 from app.application.dto.read_models.room_record import RoomRecord
-from app.application.use_cases import CreateGuestPlayerUseCase, GetCurrentPlayerUseCase
+from app.application.use_cases import (
+    CreateGuestPlayerUseCase,
+    CreateRoomUseCase,
+    GetCurrentPlayerUseCase,
+)
+from app.core.config import FrontendConfig, GameRulesConfig
 from app.domain.enums import RoomState
 from app.domain.value_objects import PlayerId, RoomCode, Username
 from tests.application.fakes import (
+    FakeClock,
+    FakeCodeGenerator,
     FakePlayerRepository,
+    FakeRateLimiter,
     FakeRoomRepository,
     FakeTokenService,
 )
@@ -58,6 +66,15 @@ def existing_player_record() -> PlayerRecord:
 
 
 @pytest.fixture()
+def existing_player(
+    player_repository: FakePlayerRepository,
+    existing_player_record: PlayerRecord,
+) -> PlayerRecord:
+    player_repository.seed(existing_player_record)
+    return existing_player_record
+
+
+@pytest.fixture()
 def active_room_record(existing_player_record: PlayerRecord) -> RoomRecord:
     return RoomRecord(
         code=RoomCode("A7K2"),
@@ -67,4 +84,54 @@ def active_room_record(existing_player_record: PlayerRecord) -> RoomRecord:
         players=[],
         created_at=datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC),
         expires_at=datetime(2024, 1, 2, 3, 10, 5, tzinfo=UTC),
+    )
+
+
+@pytest.fixture()
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture()
+def code_generator() -> FakeCodeGenerator:
+    return FakeCodeGenerator(codes=["A7K2", "B8L3"])
+
+
+@pytest.fixture()
+def rate_limiter() -> FakeRateLimiter:
+    return FakeRateLimiter()
+
+
+@pytest.fixture()
+def game_rules() -> GameRulesConfig:
+    return GameRulesConfig(
+        room_existing_timeout=90,
+        rooms_per_minute=3,
+        max_players=4,
+    )
+
+
+@pytest.fixture()
+def frontend_config() -> FrontendConfig:
+    return FrontendConfig(frontend_url="https://play.example")
+
+
+@pytest.fixture()
+def create_room(
+    room_repository: FakeRoomRepository,
+    player_repository: FakePlayerRepository,
+    clock: FakeClock,
+    code_generator: FakeCodeGenerator,
+    rate_limiter: FakeRateLimiter,
+    frontend_config: FrontendConfig,
+    game_rules: GameRulesConfig,
+) -> CreateRoomUseCase:
+    return CreateRoomUseCase(
+        _rooms=room_repository,
+        _players=player_repository,
+        _clock=clock,
+        _generator=code_generator,
+        _limiter=rate_limiter,
+        _frontend=frontend_config,
+        _rules=game_rules,
     )
