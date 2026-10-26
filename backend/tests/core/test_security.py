@@ -7,8 +7,12 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from app.core import security as security_module
 from app.core.config import SecurityConfig
-from app.core.security import TokenError, create_access_token, decode_token, reset_key_cache
-
+from app.core.security import (
+    TokenError,
+    create_access_token,
+    decode_token,
+    reset_key_cache,
+)
 
 pytestmark = pytest.mark.unit
 

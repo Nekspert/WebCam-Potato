@@ -2,7 +2,6 @@ import pytest
 
 from app.domain.enums import CursorInputResult, FinishReason, MatchState, RoomState
 
-
 pytestmark = pytest.mark.unit
 
 

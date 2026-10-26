@@ -6,14 +6,20 @@ import jwt
 
 from .config import get_security_config
 
-
 # - "sub"      (Subject)   — user identifier (who owns the token)
 # - "username" (Private)   — username (convenient for stateless logic)
 # - "iat"      (Issued At) — time the token was issued (Unix timestamp, UTC)
 # - "exp"      (Expiration)— time the token expires (Unix timestamp, UTC)
 # - "iss"      (Issuer)    — token issuer (must match jwt_issuer)
 # - "aud"      (Audience)  — token audience (must match jwt_audience)
-REQUIRED_CLAIMS: Final[tuple[str, ...]] = ("sub", "username", "iat", "exp", "iss", "aud")
+REQUIRED_CLAIMS: Final[tuple[str, ...]] = (
+    "sub",
+    "username",
+    "iat",
+    "exp",
+    "iss",
+    "aud",
+)
 
 
 class TokenError(Exception):
@@ -66,7 +72,9 @@ def create_access_token(payload: dict[str, Any]) -> str:
         "aud": get_security_config().jwt_audience,
     }
 
-    return jwt.encode(claims, key=_private_key(), algorithm=get_security_config().jwt_algorithm)
+    return jwt.encode(
+        claims, key=_private_key(), algorithm=get_security_config().jwt_algorithm
+    )
 
 
 def decode_token(token: str) -> dict[str, Any]:

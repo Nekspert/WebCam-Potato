@@ -6,7 +6,9 @@ class ApplicationError(Exception):
 
     code: str = "APPLICATION_ERROR"
 
-    def __init__(self, message: str | None = None, details: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self, message: str | None = None, details: dict[str, Any] | None = None
+    ) -> None:
         super().__init__(message or self.__class__.__name__)
         self.message = message or self.__class__.__name__
         self.details = details or {}

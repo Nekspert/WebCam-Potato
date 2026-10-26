@@ -9,7 +9,6 @@ import math
 
 from ..value_objects import Position, Velocity
 
-
 _EPS = 1e-9
 _MAX_BOUNCES_PER_TICK = 4
 _SURFACE_NUDGE = 1e-4
@@ -67,7 +66,9 @@ def clamp_speed(velocity: Velocity, min_speed: float, max_speed: float) -> Veloc
     return Velocity(scaled[0], scaled[1])
 
 
-def sweep_hit_time(p0: Position, p1: Position, center: Position, radius: float) -> float | None:
+def sweep_hit_time(
+    p0: Position, p1: Position, center: Position, radius: float
+) -> float | None:
     """
     Earliest ``t`` in ``[0, 1]`` where the segment ``p0 -> p1`` enters the circle.
 
