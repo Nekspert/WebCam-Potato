@@ -30,6 +30,7 @@ class Room:
     state: RoomState = field(default_factory=lambda: RoomState.WAITING)
     max_players: int = 2
     created_at: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.UTC))
+    expires_at: dt.datetime = field(kw_only=True)
     current_match_id: str | None = None
 
     @classmethod
@@ -38,23 +39,27 @@ class Room:
         player: Player,
         *,
         avatar_mode: AvatarMode,
+        ttl: dt.timedelta,
         code: RoomCode | None = None,
         created_at: dt.datetime | None = None,
         max_players: int = 2,
     ) -> Room:
+        created = created_at if created_at is not None else dt.datetime.now(dt.UTC)
+
         return cls(
             host_player_id=player.id,
             code=code if code is not None else RoomCode.generate(),
             members=[RoomMember(player=player, ready=False, avatar_mode=avatar_mode)],
             max_players=max_players,
-            created_at=created_at
-            if created_at is not None
-            else dt.datetime.now(dt.UTC),
+            created_at=created,
+            expires_at=created + ttl,
         )
 
     def __post_init__(self) -> None:
         if self.max_players < 2:
             raise ValueError("max_players must be >= 2")
+        if self.expires_at < self.created_at:
+            raise ValueError("expires_at must not precede created_at")
         if isinstance(self.code, str):
             self.code = RoomCode(self.code)
         if isinstance(self.host_player_id, str):

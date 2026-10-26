@@ -18,12 +18,14 @@ pytestmark = pytest.mark.unit
 
 
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+TTL = dt.timedelta(minutes=6)
 
 
 def _room(max_players: int = 2) -> Room:
     return Room.create(
         Player(username="alice"),
         avatar_mode=AvatarMode.WEBCAM,
+        ttl=TTL,
         max_players=max_players,
     )
 
@@ -40,7 +42,7 @@ class TestRoomBasics:
     def test_host_is_first_member_not_ready(self) -> None:
         alice = Player(username="alice")
 
-        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM)
+        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM, ttl=TTL)
 
         assert r.host_player_id == alice.id
         assert r.is_host(alice.id) is True
@@ -53,6 +55,7 @@ class TestRoomBasics:
         r = Room.create(
             Player(username="alice"),
             avatar_mode=AvatarMode.WEBCAM,
+            ttl=TTL,
             code="ab12",
         )
 
@@ -62,10 +65,29 @@ class TestRoomBasics:
         r = Room.create(
             Player(username="alice"),
             avatar_mode=AvatarMode.WEBCAM,
+            ttl=TTL,
             created_at=NOW,
         )
 
         assert r.created_at == NOW
+
+    def test_expires_after_ttl(self) -> None:
+        r = Room.create(
+            Player(username="alice"),
+            avatar_mode=AvatarMode.WEBCAM,
+            ttl=dt.timedelta(seconds=360),
+            created_at=NOW,
+        )
+
+        assert r.expires_at == NOW + dt.timedelta(seconds=360)
+
+    def test_rejects_negative_ttl(self) -> None:
+        with pytest.raises(ValueError):
+            Room.create(
+                Player(username="alice"),
+                avatar_mode=AvatarMode.WEBCAM,
+                ttl=dt.timedelta(seconds=-1),
+            )
 
     def test_properties(self) -> None:
         r = _room()
@@ -81,6 +103,7 @@ class TestRoomBasics:
             Room.create(
                 Player(username="alice"),
                 avatar_mode=AvatarMode.WEBCAM,
+                ttl=TTL,
                 max_players=0,
             )
 
@@ -88,7 +111,7 @@ class TestRoomBasics:
 class TestRoomReady:
     def test_mark_ready_for_member(self) -> None:
         alice = Player(username="alice")
-        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM)
+        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM, ttl=TTL)
 
         r.mark_ready(alice.id, True)
 
@@ -109,7 +132,7 @@ class TestRoomAddPlayer:
     def test_add_player_joins_not_ready(self) -> None:
         alice = Player(username="alice")
         bob = Player(username="bob")
-        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM)
+        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM, ttl=TTL)
 
         r.add_player(bob, avatar_mode=AvatarMode.AVATAR)
 
@@ -155,7 +178,7 @@ class TestRoomAddPlayer:
 
     def test_get_player_by_username(self) -> None:
         alice = Player(username="alice")
-        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM)
+        r = Room.create(alice, avatar_mode=AvatarMode.WEBCAM, ttl=TTL)
 
         assert alice == r.get_player_by_username("alice")
         assert None is r.get_player_by_username("bob")

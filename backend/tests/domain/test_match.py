@@ -19,10 +19,15 @@ pytestmark = pytest.mark.unit
 
 
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+TTL = dt.timedelta(minutes=6)
 
 
 def _room() -> Room:
-    room = Room.create(Player(username="alice"), avatar_mode=AvatarMode.WEBCAM)
+    room = Room.create(
+        Player(username="alice"),
+        avatar_mode=AvatarMode.WEBCAM,
+        ttl=TTL,
+    )
     room.add_player(Player(username="bob"), avatar_mode=AvatarMode.WEBCAM)
     return room
 
@@ -65,7 +70,11 @@ class TestMatchCreate:
             Match.create_from_room(room)
 
     def test_rejects_room_with_too_few_players(self) -> None:
-        room = Room.create(Player(username="alice"), avatar_mode=AvatarMode.WEBCAM)
+        room = Room.create(
+            Player(username="alice"),
+            avatar_mode=AvatarMode.WEBCAM,
+            ttl=TTL,
+        )
 
         with pytest.raises(InvalidRoomStateError):
             Match.create_from_room(room)
@@ -97,7 +106,11 @@ class TestMatchLifecycle:
             active_match.start(game_rules)
 
     def test_start_requires_enough_players(self, game_rules) -> None:
-        room = Room.create(Player(username="solo"), avatar_mode=AvatarMode.WEBCAM)
+        room = Room.create(
+            Player(username="solo"),
+            avatar_mode=AvatarMode.WEBCAM,
+            ttl=TTL,
+        )
         match = Match(room_code=room.code, players=[Player(username="solo")])
 
         with pytest.raises(InvalidRoomStateError):

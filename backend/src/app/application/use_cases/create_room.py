@@ -24,7 +24,7 @@ from app.domain.value_objects import PlayerId
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CreateRoomUseCase:
-    """Room creation: host becomes the first member and is not ready yet."""
+    """Room creation: host is the first member, not ready, in webcam mode."""
 
     _rooms: RoomRepository
     _players: PlayerRepository
@@ -36,7 +36,6 @@ class CreateRoomUseCase:
 
     async def execute(self, command: CreateRoomCommand) -> RoomCreated:
         player_id = PlayerId(command.player_id)
-        avatar_mode = AvatarMode(command.avatar_mode)
 
         window_sec = 60
         allowed = await self._limiter.check(
@@ -72,16 +71,13 @@ class CreateRoomUseCase:
         now = self._clock.now()
         room = Room.create(
             Player(id=player.player_id, username=player.username),
-            avatar_mode=avatar_mode,
+            avatar_mode=AvatarMode.WEBCAM,
             code=code,
             created_at=now,
+            ttl=timedelta(seconds=self._rules.room_existing_timeout),
             max_players=self._rules.max_players,
         )
         record = await self._rooms.create(room)
-
-        expires_at = record.created_at + timedelta(
-            seconds=self._rules.room_existing_timeout
-        )
 
         return RoomCreated(
             room_code=record.code.value,
@@ -97,7 +93,7 @@ class CreateRoomUseCase:
                 for member in record.players
             ],
             created_at=record.created_at,
-            expires_at=expires_at,
+            expires_at=record.expires_at,
             share_url=self._frontend.share_url_template.format(
                 room_code=record.code.value
             ),
