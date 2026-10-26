@@ -10,49 +10,71 @@ from app.domain.services.physics import (
 )
 from app.domain.value_objects import Position, Velocity
 
-
 pytestmark = pytest.mark.unit
 
 
 CENTER = Position(0.5, 0.5)
 
 
-def _advance(position: Position, velocity: Velocity, dt: float, **overrides):
-    params = {
-        "cursors": [],
-        "arena_center": CENTER,
-        "arena_radius": 0.5,
-        "potato_radius": 0.035,
-        "cursor_radius": 0.055,
-        "wall_restitution": 1.0,
-        "cursor_bounce_transfer": 0.6,
-        "min_speed": 0.5,
-        "max_speed": 1.5,
-    }
-    params.update(overrides)
-    return advance_potato(position, velocity, dt, **params)
+def _advance(
+    position: Position,
+    velocity: Velocity,
+    dt: float,
+    *,
+    cursors: list[tuple[Position, Velocity]] | None = None,
+) -> tuple[Position, Velocity]:
+    return advance_potato(
+        position,
+        velocity,
+        dt,
+        cursors=cursors or [],
+        arena_center=CENTER,
+        arena_radius=0.5,
+        potato_radius=0.035,
+        cursor_radius=0.055,
+        wall_restitution=1.0,
+        cursor_bounce_transfer=0.6,
+        min_speed=0.5,
+        max_speed=1.5,
+    )
 
 
 class TestSweepHitTime:
     def test_detects_crossing(self) -> None:
-        t = sweep_hit_time(Position(0.0, 0.5), Position(1.0, 0.5), Position(0.5, 0.5), 0.1)
+        t = sweep_hit_time(
+            Position(0.0, 0.5), Position(1.0, 0.5), Position(0.5, 0.5), 0.1
+        )
 
         assert t is not None
         assert math.isclose(t, 0.4, abs_tol=1e-6)
 
     def test_returns_none_on_miss(self) -> None:
-        assert sweep_hit_time(Position(0.0, 0.5), Position(1.0, 0.5), Position(0.5, 0.9), 0.1) is None
+        assert (
+            sweep_hit_time(
+                Position(0.0, 0.5), Position(1.0, 0.5), Position(0.5, 0.9), 0.1
+            )
+            is None
+        )
 
     def test_returns_zero_when_starting_inside(self) -> None:
-        assert sweep_hit_time(Position(0.5, 0.5), Position(1.0, 0.5), Position(0.5, 0.5), 0.1) == 0.0
+        assert (
+            sweep_hit_time(
+                Position(0.5, 0.5), Position(1.0, 0.5), Position(0.5, 0.5), 0.1
+            )
+            == 0.0
+        )
 
 
 class TestReflectVelocity:
     def test_head_on_reversal(self) -> None:
-        assert reflect_velocity(Velocity(1.0, 0.0), Velocity(-1.0, 0.0)) == Velocity(-1.0, 0.0)
+        assert reflect_velocity(Velocity(1.0, 0.0), Velocity(-1.0, 0.0)) == Velocity(
+            -1.0, 0.0
+        )
 
     def test_diagonal_reflection(self) -> None:
-        assert reflect_velocity(Velocity(1.0, 1.0), Velocity(0.0, -1.0)) == Velocity(1.0, -1.0)
+        assert reflect_velocity(Velocity(1.0, 1.0), Velocity(0.0, -1.0)) == Velocity(
+            1.0, -1.0
+        )
 
 
 class TestClampSpeed:
@@ -113,7 +135,9 @@ class TestAdvancePotato:
     def test_speed_stays_within_bounds(self) -> None:
         cursor = (Position(0.45, 0.5), Velocity(3.0, 0.0))
 
-        _, velocity = _advance(Position(0.4, 0.5), Velocity(0.5, 0.0), 0.5, cursors=[cursor])
+        _, velocity = _advance(
+            Position(0.4, 0.5), Velocity(0.5, 0.0), 0.5, cursors=[cursor]
+        )
 
         assert 0.5 - 1e-9 <= velocity.speed <= 1.5 + 1e-9
 
@@ -121,7 +145,9 @@ class TestAdvancePotato:
         cursor_center = Position(0.45, 0.5)
         cursor = (cursor_center, Velocity(0.0, 0.0))
 
-        position, velocity = _advance(Position(0.4, 0.5), Velocity(0.5, 0.0), 0.1, cursors=[cursor])
+        position, velocity = _advance(
+            Position(0.4, 0.5), Velocity(0.5, 0.0), 0.1, cursors=[cursor]
+        )
 
         assert velocity.vx < 0.0
         assert cursor_center.distance_to(position) >= 0.035 + 0.055 - 1e-3

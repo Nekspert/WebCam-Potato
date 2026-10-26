@@ -4,7 +4,6 @@ import pytest
 
 from app.domain.value_objects import Arena, Basket, Geometry, PlayerId, Position, Sector
 
-
 pytestmark = pytest.mark.unit
 
 
@@ -32,7 +31,9 @@ class TestArena:
 
 class TestBasket:
     def test_contains_center_and_edge(self) -> None:
-        basket = Basket(owner_id=PlayerId.generate(), center=Position(0.5, 1.0), radius=0.08)
+        basket = Basket(
+            owner_id=PlayerId.generate(), center=Position(0.5, 1.0), radius=0.08
+        )
 
         assert basket.contains(Position(0.5, 1.0)) is True
         assert basket.contains(Position(0.5, 1.07)) is True
@@ -41,7 +42,11 @@ class TestBasket:
     def test_coerces_str_owner_id(self) -> None:
         owner = PlayerId.generate()
 
-        basket = Basket(owner_id=owner.value, center=CENTER, radius=0.08)
+        basket = Basket(
+            owner_id=owner.value,  # type: ignore[arg-type]
+            center=CENTER,
+            radius=0.08,
+        )
 
         assert isinstance(basket.owner_id, PlayerId)
         assert basket.owner_id == owner
@@ -52,7 +57,12 @@ class TestSector:
         player_id = PlayerId.generate()
         basket = Basket(owner_id=player_id, center=CENTER, radius=0.08)
 
-        sector = Sector(player_id=player_id.value, start_angle_deg=0, end_angle_deg=180, basket=basket)
+        sector = Sector(
+            player_id=player_id.value,  # type: ignore[arg-type]
+            start_angle_deg=0,
+            end_angle_deg=180,
+            basket=basket,
+        )
 
         assert isinstance(sector.player_id, PlayerId)
         assert sector.player_id == player_id
@@ -76,10 +86,14 @@ class TestGeometry:
         assert geometry.cursor_radius == 0.055
 
         assert len(geometry.sectors) == 2
-        assert geometry.sector_for(first).start_angle_deg == 0
-        assert geometry.sector_for(first).end_angle_deg == 180
-        assert geometry.sector_for(second).start_angle_deg == 180
-        assert geometry.sector_for(second).end_angle_deg == 360
+        first_sector = geometry.sector_for(first)
+        second_sector = geometry.sector_for(second)
+        assert first_sector is not None
+        assert second_sector is not None
+        assert first_sector.start_angle_deg == 0
+        assert first_sector.end_angle_deg == 180
+        assert second_sector.start_angle_deg == 180
+        assert second_sector.end_angle_deg == 360
 
     def test_baskets_sit_on_the_perimeter(self) -> None:
         first, second = PlayerId.generate(), PlayerId.generate()
@@ -132,7 +146,11 @@ class TestGeometry:
         payload = geometry.to_dict()
 
         assert payload["players"] == 2
-        assert payload["arena"] == {"shape": "circle", "center": {"x": 0.5, "y": 0.5}, "radius": 0.5}
+        assert payload["arena"] == {
+            "shape": "circle",
+            "center": {"x": 0.5, "y": 0.5},
+            "radius": 0.5,
+        }
         assert payload["ball_radius"] == 0.035
         assert payload["cursor_radius"] == 0.055
         assert [s["player_id"] for s in payload["sectors"]] == [str(first), str(second)]

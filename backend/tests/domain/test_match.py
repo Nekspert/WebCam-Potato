@@ -12,8 +12,14 @@ from app.domain.enums import (
 )
 from app.domain.events import GoalScored, MatchFinished, Respawn
 from app.domain.exceptions import InvalidRoomStateError
-from app.domain.value_objects import Geometry, MatchId, PlayerId, Position, Velocity
-
+from app.domain.value_objects import (
+    Geometry,
+    MatchId,
+    PlayerId,
+    Position,
+    Username,
+    Velocity,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -24,11 +30,11 @@ TTL = dt.timedelta(minutes=6)
 
 def _room() -> Room:
     room = Room.create(
-        Player(username="alice"),
+        Player(username=Username("alice")),
         avatar_mode=AvatarMode.WEBCAM,
         ttl=TTL,
     )
-    room.add_player(Player(username="bob"), avatar_mode=AvatarMode.WEBCAM)
+    room.add_player(Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM)
     return room
 
 
@@ -71,7 +77,7 @@ class TestMatchCreate:
 
     def test_rejects_room_with_too_few_players(self) -> None:
         room = Room.create(
-            Player(username="alice"),
+            Player(username=Username("alice")),
             avatar_mode=AvatarMode.WEBCAM,
             ttl=TTL,
         )
@@ -99,7 +105,9 @@ class TestMatchLifecycle:
         assert match.elapsed_sec == 0.0
         assert match.remaining_sec == game_rules.match_duration
         assert match.started_at is not None
-        assert match.potato.velocity.speed == pytest.approx(game_rules.potato_base_speed)
+        assert match.potato.velocity.speed == pytest.approx(
+            game_rules.potato_base_speed
+        )
 
     def test_start_only_from_waiting(self, active_match: Match, game_rules) -> None:
         with pytest.raises(InvalidRoomStateError):
@@ -107,11 +115,11 @@ class TestMatchLifecycle:
 
     def test_start_requires_enough_players(self, game_rules) -> None:
         room = Room.create(
-            Player(username="solo"),
+            Player(username=Username("solo")),
             avatar_mode=AvatarMode.WEBCAM,
             ttl=TTL,
         )
-        match = Match(room_code=room.code, players=[Player(username="solo")])
+        match = Match(room_code=room.code, players=[Player(username=Username("solo"))])
 
         with pytest.raises(InvalidRoomStateError):
             match.start(game_rules)
@@ -121,7 +129,10 @@ class TestCursorInput:
     def test_not_in_match_before_start(self, match: Match) -> None:
         player = match.players[0]
 
-        assert match.apply_cursor_input(player.id, 0.5, 0.5, now=NOW) == CursorInputResult.NOT_IN_MATCH
+        assert (
+            match.apply_cursor_input(player.id, 0.5, 0.5, now=NOW)
+            == CursorInputResult.NOT_IN_MATCH
+        )
 
     def test_unknown_player(self, active_match: Match) -> None:
         assert (
@@ -132,14 +143,26 @@ class TestCursorInput:
     def test_out_of_range(self, active_match: Match) -> None:
         player = active_match.players[0]
 
-        assert active_match.apply_cursor_input(player.id, 1.2, 0.5, now=NOW) == CursorInputResult.OUT_OF_RANGE
-        assert active_match.apply_cursor_input(player.id, 0.5, -0.1, now=NOW) == CursorInputResult.OUT_OF_RANGE
+        assert (
+            active_match.apply_cursor_input(player.id, 1.2, 0.5, now=NOW)
+            == CursorInputResult.OUT_OF_RANGE
+        )
+        assert (
+            active_match.apply_cursor_input(player.id, 0.5, -0.1, now=NOW)
+            == CursorInputResult.OUT_OF_RANGE
+        )
 
     def test_accepts_then_rate_limits(self, active_match: Match) -> None:
         player = active_match.players[0]
 
-        assert active_match.apply_cursor_input(player.id, 0.5, 0.5, now=NOW) == CursorInputResult.ACCEPTED
-        assert active_match.apply_cursor_input(player.id, 0.51, 0.5, now=NOW) == CursorInputResult.RATE_LIMITED
+        assert (
+            active_match.apply_cursor_input(player.id, 0.5, 0.5, now=NOW)
+            == CursorInputResult.ACCEPTED
+        )
+        assert (
+            active_match.apply_cursor_input(player.id, 0.51, 0.5, now=NOW)
+            == CursorInputResult.RATE_LIMITED
+        )
 
     def test_teleport_is_ignored(self, active_match: Match) -> None:
         player = active_match.players[0]
@@ -155,7 +178,9 @@ class TestCursorInput:
     def test_legit_move_accepted_after_teleport(self, active_match: Match) -> None:
         player = active_match.players[0]
         active_match.apply_cursor_input(player.id, 0.5, 0.5, now=NOW)
-        active_match.apply_cursor_input(player.id, 0.99, 0.5, now=NOW + dt.timedelta(seconds=0.02))
+        active_match.apply_cursor_input(
+            player.id, 0.99, 0.5, now=NOW + dt.timedelta(seconds=0.02)
+        )
 
         result = active_match.apply_cursor_input(
             player.id, 0.51, 0.5, now=NOW + dt.timedelta(seconds=0.04)
@@ -176,9 +201,14 @@ class TestTick:
         assert active_match.seq == 1
         assert active_match.elapsed_sec == pytest.approx(0.1)
 
-    def test_goal_scores_for_basket_owner_and_respawns(self, active_match: Match) -> None:
+    def test_goal_scores_for_basket_owner_and_respawns(
+        self, active_match: Match
+    ) -> None:
         alice, bob = active_match.players
-        basket = active_match.geometry.basket_for(alice.id)
+        geometry = active_match.geometry
+        assert geometry is not None
+        basket = geometry.basket_for(alice.id)
+        assert basket is not None
         active_match.potato.update_position(basket.center)
         active_match.potato.update_velocity(Velocity(0.0, 0.0))
 
@@ -193,11 +223,14 @@ class TestTick:
 
         assert any(isinstance(event, Respawn) for event in events)
         assert active_match.is_respawning is True
-        assert active_match.potato.position == active_match.geometry.arena.center
+        assert active_match.potato.position == geometry.arena.center
 
     def test_potato_respawns_after_delay(self, active_match: Match, game_rules) -> None:
         alice = active_match.players[0]
-        basket = active_match.geometry.basket_for(alice.id)
+        geometry = active_match.geometry
+        assert geometry is not None
+        basket = geometry.basket_for(alice.id)
+        assert basket is not None
         active_match.potato.update_position(basket.center)
         active_match.potato.update_velocity(Velocity(0.0, 0.0))
         active_match.tick(0.1)
@@ -206,12 +239,17 @@ class TestTick:
         active_match.tick(game_rules.respawn_delay_ms / 1000.0)
 
         assert active_match.is_respawning is False
-        assert active_match.potato.position == active_match.geometry.arena.center
-        assert active_match.potato.velocity.speed == pytest.approx(game_rules.potato_base_speed)
+        assert active_match.potato.position == geometry.arena.center
+        assert active_match.potato.velocity.speed == pytest.approx(
+            game_rules.potato_base_speed
+        )
 
     def test_goal_before_timer(self, active_match: Match, game_rules) -> None:
         alice = active_match.players[0]
-        basket = active_match.geometry.basket_for(alice.id)
+        geometry = active_match.geometry
+        assert geometry is not None
+        basket = geometry.basket_for(alice.id)
+        assert basket is not None
         active_match.potato.update_position(basket.center)
         active_match.potato.update_velocity(Velocity(0.0, 0.0))
         active_match.elapsed_sec = game_rules.match_duration - 0.05
@@ -285,5 +323,7 @@ class TestGameState:
         assert set(state) == {"seq", "t", "players", "potato", "score", "remaining_sec"}
         assert len(state["players"]) == 2
         assert state["remaining_sec"] == game_rules.match_duration
-        assert set(state["score"]) == {str(player.id) for player in active_match.players}
+        assert set(state["score"]) == {
+            str(player.id) for player in active_match.players
+        }
         assert set(state["potato"]) == {"x", "y", "vx", "vy"}
