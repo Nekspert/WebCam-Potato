@@ -77,6 +77,7 @@ class FakeRoomRepository:
         self.active_room: RoomRecord | None = None
         self.active_lookups: list[PlayerId] = []
         self.room_records: dict[str, RoomRecord] = {}
+        self.code_lookups: list[RoomCode] = []
         self.deleted: list[RoomCode] = []
         self.created: list[Room] = []
 
@@ -87,6 +88,7 @@ class FakeRoomRepository:
         self.room_records[record.code.value] = record
 
     async def find_by_code(self, code: RoomCode) -> RoomRecord | None:
+        self.code_lookups.append(code)
         return self.room_records.get(code.value)
 
     async def find_active_by_player(self, player_id: PlayerId) -> RoomRecord | None:

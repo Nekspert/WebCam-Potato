@@ -8,6 +8,7 @@ from app.application.use_cases import (
     CreateGuestPlayerUseCase,
     CreateRoomUseCase,
     GetCurrentPlayerUseCase,
+    GetRoomUseCase,
 )
 from app.core.config import FrontendConfig, GameRulesConfig
 from app.domain.enums import RoomState
@@ -36,8 +37,15 @@ def token_service() -> FakeTokenService:
 def create_guest_player(
     player_repository: FakePlayerRepository,
     token_service: FakeTokenService,
+    rate_limiter: FakeRateLimiter,
+    game_rules: GameRulesConfig,
 ) -> CreateGuestPlayerUseCase:
-    return CreateGuestPlayerUseCase(_players=player_repository, _tokens=token_service)
+    return CreateGuestPlayerUseCase(
+        _players=player_repository,
+        _tokens=token_service,
+        _limiter=rate_limiter,
+        _rules=game_rules,
+    )
 
 
 @pytest.fixture()
@@ -51,6 +59,21 @@ def get_current_player(
     room_repository: FakeRoomRepository,
 ) -> GetCurrentPlayerUseCase:
     return GetCurrentPlayerUseCase(_players=player_repository, _rooms=room_repository)
+
+
+@pytest.fixture()
+def get_room(
+    room_repository: FakeRoomRepository,
+    clock: FakeClock,
+    rate_limiter: FakeRateLimiter,
+    game_rules: GameRulesConfig,
+) -> GetRoomUseCase:
+    return GetRoomUseCase(
+        _rooms=room_repository,
+        _clock=clock,
+        _limiter=rate_limiter,
+        _rules=game_rules,
+    )
 
 
 @pytest.fixture()
@@ -107,6 +130,8 @@ def game_rules() -> GameRulesConfig:
     return GameRulesConfig(
         room_existing_timeout=90,
         rooms_per_minute=3,
+        guest_auth_per_minute=4,
+        room_lookup_per_minute=5,
         max_players=4,
     )
 

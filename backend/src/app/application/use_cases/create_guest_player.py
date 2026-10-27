@@ -2,20 +2,40 @@ from dataclasses import dataclass
 
 from app.application.dto.commands import CreateGuestPlayerCommand
 from app.application.dto.results import GuestPlayerResult
-from app.application.ports import PlayerRepository, TokenService
+from app.application.exceptions import TooManyRequestsError
+from app.application.ports import PlayerRepository, RateLimiter, TokenService
+from app.core.config import GameRulesConfig
 from app.domain.entities import Player
 from app.domain.value_objects import Username
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CreateGuestPlayerUseCase:
-    """Guest login: reuse by nickname or create, then issue a token."""
+    """Guest login: rate-limit by IP, reuse by nickname or create, issue a token."""
 
     _players: PlayerRepository
     _tokens: TokenService
+    _limiter: RateLimiter
+    _rules: GameRulesConfig
 
     async def execute(self, command: CreateGuestPlayerCommand) -> GuestPlayerResult:
         username = Username(command.username)
+
+        window_sec = 60
+        allowed = await self._limiter.check(
+            f"guest:{command.client_ip}",
+            limit=self._rules.guest_auth_per_minute,
+            window_sec=window_sec,
+        )
+        if not allowed:
+            raise TooManyRequestsError(
+                message="Too many guest login attempts",
+                details={
+                    "limit": self._rules.guest_auth_per_minute,
+                    "window_sec": window_sec,
+                    "retry_after_sec": window_sec,
+                },
+            )
 
         existing = await self._players.find_by_username(username)
         is_new = existing is None

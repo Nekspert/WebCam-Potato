@@ -45,12 +45,12 @@ def room() -> Room:
 
 @pytest.fixture()
 def match(room: Room) -> Match:
-    return Match.create_from_room(room)
+    return Match.create_from_room(room, now=NOW)
 
 
 @pytest.fixture()
 def active_match(match: Match, game_rules) -> Match:
-    match.start(game_rules)
+    match.start(game_rules, now=NOW)
     return match
 
 
@@ -60,7 +60,7 @@ def _cursor(match: Match, player_id: PlayerId):
 
 class TestMatchCreate:
     def test_create_from_room_ok(self, room: Room) -> None:
-        match = Match.create_from_room(room)
+        match = Match.create_from_room(room, now=NOW)
 
         assert isinstance(match.match_id, MatchId)
         assert match.room_code == room.code
@@ -68,12 +68,13 @@ class TestMatchCreate:
         assert match.state == MatchState.WAITING
         assert match.cursors == []
         assert match.score == {}
+        assert match.created_at == NOW
 
     def test_rejects_non_waiting_room(self, room: Room) -> None:
         room.state = RoomState.RUNNING
 
         with pytest.raises(InvalidRoomStateError):
-            Match.create_from_room(room)
+            Match.create_from_room(room, now=NOW)
 
     def test_rejects_room_with_too_few_players(self) -> None:
         room = Room.create(
@@ -83,7 +84,7 @@ class TestMatchCreate:
         )
 
         with pytest.raises(InvalidRoomStateError):
-            Match.create_from_room(room)
+            Match.create_from_room(room, now=NOW)
 
 
 class TestMatchLifecycle:
@@ -95,7 +96,7 @@ class TestMatchLifecycle:
         assert match.player_ids == [player.id for player in match.players]
 
     def test_start_builds_state(self, match: Match, game_rules) -> None:
-        match.start(game_rules)
+        match.start(game_rules, now=NOW)
 
         assert match.state == MatchState.ACTIVE
         assert isinstance(match.geometry, Geometry)
@@ -104,14 +105,14 @@ class TestMatchLifecycle:
         assert match.seq == 0
         assert match.elapsed_sec == 0.0
         assert match.remaining_sec == game_rules.match_duration
-        assert match.started_at is not None
+        assert match.started_at == NOW
         assert match.potato.velocity.speed == pytest.approx(
             game_rules.potato_base_speed
         )
 
     def test_start_only_from_waiting(self, active_match: Match, game_rules) -> None:
         with pytest.raises(InvalidRoomStateError):
-            active_match.start(game_rules)
+            active_match.start(game_rules, now=NOW)
 
     def test_start_requires_enough_players(self, game_rules) -> None:
         room = Room.create(
@@ -119,10 +120,14 @@ class TestMatchLifecycle:
             avatar_mode=AvatarMode.WEBCAM,
             ttl=TTL,
         )
-        match = Match(room_code=room.code, players=[Player(username=Username("solo"))])
+        match = Match(
+            room_code=room.code,
+            players=[Player(username=Username("solo"))],
+            created_at=NOW,
+        )
 
         with pytest.raises(InvalidRoomStateError):
-            match.start(game_rules)
+            match.start(game_rules, now=NOW)
 
 
 class TestCursorInput:
@@ -193,10 +198,10 @@ class TestCursorInput:
 class TestTick:
     def test_tick_requires_active(self, match: Match) -> None:
         with pytest.raises(InvalidRoomStateError):
-            match.tick(0.1)
+            match.tick(0.1, now=NOW)
 
     def test_tick_advances_simulation(self, active_match: Match) -> None:
-        active_match.tick(0.1)
+        active_match.tick(0.1, now=NOW)
 
         assert active_match.seq == 1
         assert active_match.elapsed_sec == pytest.approx(0.1)
@@ -212,7 +217,7 @@ class TestTick:
         active_match.potato.update_position(basket.center)
         active_match.potato.update_velocity(Velocity(0.0, 0.0))
 
-        events = active_match.tick(0.1)
+        events = active_match.tick(0.1, now=NOW)
 
         goal = next(event for event in events if isinstance(event, GoalScored))
         assert goal.conceded_by == alice.id
@@ -233,10 +238,10 @@ class TestTick:
         assert basket is not None
         active_match.potato.update_position(basket.center)
         active_match.potato.update_velocity(Velocity(0.0, 0.0))
-        active_match.tick(0.1)
+        active_match.tick(0.1, now=NOW)
         assert active_match.is_respawning is True
 
-        active_match.tick(game_rules.respawn_delay_ms / 1000.0)
+        active_match.tick(game_rules.respawn_delay_ms / 1000.0, now=NOW)
 
         assert active_match.is_respawning is False
         assert active_match.potato.position == geometry.arena.center
@@ -254,7 +259,7 @@ class TestTick:
         active_match.potato.update_velocity(Velocity(0.0, 0.0))
         active_match.elapsed_sec = game_rules.match_duration - 0.05
 
-        events = active_match.tick(0.1)
+        events = active_match.tick(0.1, now=NOW)
 
         assert any(isinstance(event, GoalScored) for event in events)
         assert any(isinstance(event, MatchFinished) for event in events)
@@ -264,7 +269,7 @@ class TestTick:
     def test_finishes_by_timer_as_draw(self, active_match: Match, game_rules) -> None:
         active_match.elapsed_sec = game_rules.match_duration - 0.05
 
-        events = active_match.tick(0.1)
+        events = active_match.tick(0.1, now=NOW)
 
         finished = next(event for event in events if isinstance(event, MatchFinished))
         assert finished.reason == FinishReason.TIMER
@@ -272,6 +277,7 @@ class TestTick:
         assert finished.winner_id is None
         assert active_match.state == MatchState.ENDED
         assert active_match.finish_reason == FinishReason.TIMER
+        assert active_match.ended_at == NOW
 
 
 class TestFinish:
@@ -280,7 +286,7 @@ class TestFinish:
         active_match.score[alice.id] = 2
         active_match.score[bob.id] = 1
 
-        event = active_match.finish_by_timer()
+        event = active_match.finish_by_timer(now=NOW)
 
         assert event.reason == FinishReason.TIMER
         assert event.winner_id == bob.id
@@ -289,14 +295,14 @@ class TestFinish:
         assert active_match.winner_id == bob.id
 
     def test_timeout_is_alias_for_timer_finish(self, active_match: Match) -> None:
-        event = active_match.timeout()
+        event = active_match.timeout(now=NOW)
 
         assert event.reason == FinishReason.TIMER
 
     def test_forfeit_gives_opponent_the_win(self, active_match: Match) -> None:
         alice, bob = active_match.players
 
-        event = active_match.forfeit(alice.id)
+        event = active_match.forfeit(alice.id, now=NOW)
 
         assert event.reason == FinishReason.FORFEIT
         assert event.winner_id == bob.id
@@ -305,15 +311,29 @@ class TestFinish:
 
     def test_forfeit_rejects_unknown_player(self, active_match: Match) -> None:
         with pytest.raises(InvalidRoomStateError):
-            active_match.forfeit(PlayerId.generate())
+            active_match.forfeit(PlayerId.generate(), now=NOW)
 
     def test_abort_is_idempotent(self, active_match: Match) -> None:
-        event = active_match.abort()
+        event = active_match.abort(now=NOW)
 
         assert event is not None
         assert event.reason == FinishReason.ABORTED
         assert active_match.state == MatchState.ABORTED
-        assert active_match.abort() is None
+        assert active_match.ended_at == NOW
+        assert active_match.abort(now=NOW) is None
+
+    def test_finish_uses_injected_now(self, active_match: Match) -> None:
+        ended_at = NOW + dt.timedelta(seconds=90)
+
+        active_match.finish_by_timer(now=ended_at)
+
+        assert active_match.ended_at == ended_at
+
+    def test_naive_now_is_rejected(self, active_match: Match) -> None:
+        naive = dt.datetime(2026, 1, 1, tzinfo=dt.UTC).replace(tzinfo=None)
+
+        with pytest.raises(ValueError, match="timezone-aware"):
+            active_match.finish_by_timer(now=naive)
 
 
 class TestGameState:

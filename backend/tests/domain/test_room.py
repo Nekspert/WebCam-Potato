@@ -127,6 +127,27 @@ class TestRoomReady:
         with pytest.raises(NotInRoomError):
             r.mark_ready(PlayerId.generate(), True)
 
+    def test_mark_ready_rejected_when_match_is_running(self) -> None:
+        r = _room()
+        bob = Player(username=Username("bob"))
+        r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
+        r.start_match(now=NOW)
+
+        with pytest.raises(InvalidRoomStateError) as raised:
+            r.mark_ready(bob.id, True)
+
+        assert raised.value.details["current_state"] == RoomState.RUNNING.value
+
+    def test_mark_ready_rejected_when_room_is_finished(self) -> None:
+        r = _room()
+        alice = r.members[0].player
+        r.close()
+
+        with pytest.raises(InvalidRoomStateError) as raised:
+            r.mark_ready(alice.id, True)
+
+        assert raised.value.details["current_state"] == RoomState.FINISHED.value
+
 
 class TestRoomAddPlayer:
     def test_add_player_joins_not_ready(self) -> None:
@@ -154,7 +175,7 @@ class TestRoomAddPlayer:
     def test_cannot_add_when_in_match(self) -> None:
         r = _room()
         r.add_player(Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM)
-        r.start_match()
+        r.start_match(now=NOW)
 
         with pytest.raises(InvalidRoomStateError):
             r.add_player(
@@ -204,25 +225,26 @@ class TestRoomLifecycle:
             Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM
         )
 
-        self.r.start_match()
+        self.r.start_match(now=NOW)
 
         with pytest.raises(InvalidRoomStateError):
-            self.r.start_match()
+            self.r.start_match(now=NOW)
 
     def test_start_match_requires_two_players(self) -> None:
         with pytest.raises(InvalidRoomStateError):
-            self.r.start_match()
+            self.r.start_match(now=NOW)
 
     def test_start_match_sets_state_and_match_id(self) -> None:
         self.r.add_player(
             Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM
         )
 
-        match = self.r.start_match()
+        match = self.r.start_match(now=NOW)
 
         assert self.r.is_running is True
         assert self.r.current_match_id is not None
         assert match.match_id.value == self.r.current_match_id
+        assert match.created_at == NOW
 
     def test_close_idempotent(self) -> None:
         self.r.close()
@@ -243,7 +265,7 @@ class TestRoomLifecycle:
         bob = Player(username=Username("bob"))
         self.r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
 
-        self.r.start_match()
+        self.r.start_match(now=NOW)
 
         self.r.remove_player(bob)
 

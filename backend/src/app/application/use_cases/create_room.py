@@ -36,6 +36,10 @@ class CreateRoomUseCase:
     async def execute(self, command: CreateRoomCommand) -> RoomCreatedResult:
         player_id = PlayerId(command.player_id)
 
+        player = await self._players.find_by_id(player_id)
+        if player is None:
+            raise UnauthenticatedError(message="Unknown player identity")
+
         window_sec = 60
         allowed = await self._limiter.check(
             f"rooms:{player_id.value}",
@@ -51,10 +55,6 @@ class CreateRoomUseCase:
                     "retry_after_sec": window_sec,
                 },
             )
-
-        player = await self._players.find_by_id(player_id)
-        if player is None:
-            raise UnauthenticatedError(message="Unknown player identity")
 
         active_room = await self._rooms.find_active_by_player(player_id)
         if active_room is not None:

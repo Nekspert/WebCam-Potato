@@ -32,12 +32,6 @@ class AlreadyInRoomError(ApplicationError):
     code = "ALREADY_IN_ROOM"
 
 
-class NotInRoomError(ApplicationError):
-    """Action requires the player to be in a room."""
-
-    code = "NOT_IN_ROOM"
-
-
 class TooManyRequestsError(ApplicationError):
     """Rate limit exceeded."""
 
@@ -54,3 +48,9 @@ class UnauthenticatedError(ApplicationError):
     """Authentication required (missing/invalid/expired token)."""
 
     code = "UNAUTHENTICATED"
+
+
+class JoinTimeoutError(ApplicationError):
+    """Client did not send join_room within the allowed time."""
+
+    code = "JOIN_TIMEOUT"

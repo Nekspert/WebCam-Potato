@@ -93,6 +93,14 @@ class Room:
         return self.host_player_id == player_id
 
     def mark_ready(self, player_id: PlayerId, ready: bool) -> None:
+        if not self.is_waiting:
+            raise InvalidRoomStateError(
+                message="Can change readiness only in WAITING state",
+                details={
+                    "room_code": str(self.code),
+                    "current_state": self.state.value,
+                },
+            )
         member = next(
             (m for m in self.members if m.player.id == player_id),
             None,
@@ -143,7 +151,7 @@ class Room:
             RoomMember(player=player, ready=False, avatar_mode=avatar_mode)
         )
 
-    def start_match(self) -> Match:
+    def start_match(self, *, now: dt.datetime) -> Match:
         from app.domain.entities.match import Match
 
         if not self.is_waiting:
@@ -164,7 +172,7 @@ class Room:
                 },
             )
 
-        match = Match.create_from_room(self)
+        match = Match.create_from_room(self, now=now)
         self.state = RoomState.RUNNING
         self.current_match_id = match.match_id.value
 
