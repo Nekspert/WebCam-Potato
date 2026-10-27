@@ -42,7 +42,7 @@
 | `autostart` | `GAME_AUTOSTART` | 3 | сек — дедлайн автостарта после двух `ready` (FR-03/20) |
 | `max_players` | `GAME_MAX_PLAYERS` | 2 | 1v1 в v1 (N>2 — v2) |
 | `match_duration` | `GAME_MATCH_DURATION` | 90 | сек — длительность матча |
-| `room_existing_timeout` | `GAME_ROOM_EXISTING_TIMEOUT` | 360 | сек — жизнь пустой комнаты |
+| `room_existing_timeout` | `GAME_ROOM_EXISTING_TIMEOUT` | 360 | сек — TTL `waiting`-лобби от `created_at`; `running`/`finished` не sweep-ятся; `0` — мгновенное истечение (только тесты) |
 | `rooms_per_minute` | `GAME_ROOMS_PER_MINUTE` | 5 | попыток `POST /rooms` на игрока за окно 60 с (лимит создания комнат, §1.4) |
 | `join_room_timeout` | `GAME_JOIN_ROOM_TIMEOUT` | 5 | сек — ожидание `join_room` после WS-open |
 | `grace_reconnect` | `GAME_GRACE_RECONNECT` | 10 | сек — окно переподключения |
@@ -61,6 +61,23 @@
 | `cursor_bounce_transfer` | `GAME_CURSOR_BOUNCE_TRANSFER` | 0.6 | доля нормальной скорости курсора, добавляемая отскоку |
 | `wall_restitution` | `GAME_WALL_RESTITUTION` | 1.0 | упругость стен (1.0 = без потерь) |
 | `rng_seed` | `GAME_RNG_SEED` | `null` | детерминизм физики в тестах/реплеях |
+
+### 3.1 TTL и лимиты (целевые значения)
+
+Эти значения описаны контрактом (`api-contract.md` §0.6, §4); ключи конфига уже есть в `GameRulesConfig`, но use cases читают их не все: лимиты `POST /auth/guest` и `GET /rooms/{code}` пока не применяются. Статус — `use-case-coverage.md` §5.1, §7.
+
+| Ключ | Env | Значение | Назначение |
+|---|---|---|---|
+| `guest_auth_per_minute` | `GAME_GUEST_AUTH_PER_MINUTE` | 10 | `POST /auth/guest`, client IP |
+| `room_lookup_per_minute` | `GAME_ROOM_LOOKUP_PER_MINUTE` | 30 | `GET /rooms/{code}`, client IP (анти-скан 4-символьного кода) |
+| `join_room_per_minute` | `GAME_JOIN_ROOM_PER_MINUTE` | 10 | WS `join_room`, `player_id` |
+| `room_sweep_interval` | `GAME_ROOM_SWEEP_INTERVAL` | 30 | сек — период фонового поиска истёкших `waiting`-комнат |
+| `cursor_abuse_factor` | `GAME_CURSOR_ABUSE_FACTOR` | 2 | порог abuse = `factor × cursor_rate_limit` |
+| `cursor_abuse_window` | `GAME_CURSOR_ABUSE_WINDOW` | 5 | сек — сколько держится превышение до close `4429` |
+
+**TTL комнаты.** `expires_at = created_at + room_existing_timeout`; это TTL **`waiting`-лобби от создания**, а не «пустой комнаты»: host становится участником сразу, поэтому ноль игроков не бывает. `running` и `finished` по TTL не удаляются — ими владеет матч/host. `0` — мгновенное истечение, допустимо только в тестах. Фоновый sweep идёт каждые `room_sweep_interval` (30 с), но read-path (`GET /rooms/{code}`, `join_room`) обязан проверять `expires_at` сам: между проходами нельзя пускать в истёкшую комнату.
+
+**Rate limit.** `cursor_move` до 120/с: лишние сэмплы дропаются без error. Если частота ≥ `cursor_abuse_factor × cursor_rate_limit` (240/с) держится `cursor_abuse_window` (5 с) подряд, сервер отправляет `error{TOO_MANY_REQUESTS}` и закрывает WS `4429`; клиент делает backoff ≥5 с. `join_room` — 10/60 с на игрока, при превышении error + close `4429`; REST-лимиты — `api-contract.md` §0.6.
 
 ---
 
@@ -162,6 +179,8 @@ timer = 0 (elapsed ≥ match_duration)
 
 Скорость курсора = `|p_new − p_prev| / Δt` по времени последнего **принятого** сэмпла. Телепорт не обновляет точку отсчёта, поэтому повторные телепорты продолжают отклоняться.
 
+**Ошибки и закрытие.** `OUT_OF_RANGE` → non-terminal `error{VALIDATION_ERROR}`; `TELEPORT` и `RATE_LIMITED` — тихий дроп сэмпла (KC-M2/M3), курсор остаётся на последней валидной позиции. `NOT_IN_MATCH` маппится в non-terminal `INVALID_ROOM_STATE` (сэмпл дропается), `UNKNOWN_PLAYER` — в terminal `FORBIDDEN` (`4403`): `player_id` из JWT не участник матча. Устойчивый abuse ≥ `cursor_abuse_factor × cursor_rate_limit` в течение `cursor_abuse_window` → `TOO_MANY_REQUESTS` + close `4429` (KC-M4).
+
 ---
 
 ## 11. Дисконнект / переподключение / abort (KC-D1…D4)
@@ -203,7 +222,8 @@ timer = 0 (elapsed ≥ match_duration)
 | KC-G2 | выход за круг | отражение от стены (§7.3) |
 | KC-M1 | x/y вне [0,1] | `OUT_OF_RANGE` |
 | KC-M2 | телепорт | `TELEPORT`, позиция не меняется |
-| KC-M3 | спам >120/с | `RATE_LIMITED` |
+| KC-M3 | спам >120/с | `RATE_LIMITED`, лишний сэмпл дропается без close |
+| KC-M4 | устойчивый abuse | ≥240/с 5 с подряд → `TOO_MANY_REQUESTS` + close `4429` |
 | KC-D1 | ragequit | `forfeit` |
 | KC-D3 | реконнект | grace ведёт application; домен — `forfeit` по истечении |
 | KC-D4 | оба ушли | `abort` |
@@ -223,5 +243,8 @@ timer = 0 (elapsed ≥ match_duration)
 7. **Скорости** — интеграция без трения; кламп в `[base, max]` (§7.6).
 8. **Анти-чит** — по времени последнего принятого сэмпла (§10).
 9. **Ничья** — штатный исход, статистика не меняется (§9).
+10. **TTL комнаты** — `waiting` от `created_at`, не «пустая комната»; `running`/`finished` не sweep-ятся; `0` — только тесты (§3.1).
+11. **Rate limit** — `cursor_move` 120/с с дропом, abuse ≥240/с 5 с → `4429`; `join_room` 10/60 с → `4429`; REST — `api-contract.md` §0.6.
+12. **Ошибки WS** — `error` перед terminal close; `VALIDATION_ERROR` non-terminal; close-коды `4401/4403/4404/4408/4409/4429/4500` (`api-contract.md` §0.3).
 
 Все эти константы и формулы изолированы в домене и тюнятся конфигом, поэтому «ощущение» игры (скорости, упругость, задержка респавна) меняется без правки кода.
