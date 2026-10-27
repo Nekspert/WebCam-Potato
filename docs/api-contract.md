@@ -52,30 +52,44 @@
 
 | Слой | Файл | Что содержит | Знает про HTTP? |
 |------|------|--------------|----------------|
-| **Domain** | `domain/exceptions.py` | Бизнес-правила: `InvalidUsernameError`, `UsernameTakenError`, `RoomFullError`, `RoomClosedError` | Нет |
-| **Application** | `application/exceptions.py` | Прикладные: `NotFoundError`, `RoomNotFoundError`, `AlreadyInRoomError`, `NotInRoomError`, `TooManyRequestsError`, `ForbiddenError`, `UnauthenticatedError` | Нет |
+| **Domain** | `domain/exceptions.py` | Бизнес-правила: `InvalidUsernameError`, `UsernameTakenError`, `RoomFullError`, `RoomClosedError`, `NotInRoomError`, `InvalidRoomStateError` | Нет |
+| **Application** | `application/exceptions.py` | Прикладные: `NotFoundError`, `RoomNotFoundError`, `AlreadyInRoomError`, `TooManyRequestsError`, `ForbiddenError`, `UnauthenticatedError`, `JoinTimeoutError` | Нет |
 | **Core** | `core/security.py` | Технические: `TokenError`, `SigningKeysMissingError` | Нет |
-| **Presentation** | `presentation/errors.py` | Маппинг: `ERROR_TO_HTTP_STATUS`, `ERROR_TO_WS_CLOSE_CODE` + exception handlers | **Да** |
+| **Presentation** | `presentation/errors.py` | Маппинг: `ERROR_TO_HTTP_STATUS`, `ERROR_TO_WS_CLOSE_CODE` + exception handlers, MRO-поиск и fallback | **Да** |
 
 Domain и application поднимают ошибки без знания о транспорте. Presentation — единственное место, которое маппит их в HTTP status codes и WS close codes.
 
+**Правила маппинга (обязательны для всех версий):**
+
+1. Статус и close-код ищутся по иерархии (`isinstance`/MRO), а не по точному типу: подкласс `RoomNotFoundError` обязан получить 404, даже если отдельной строки в словаре нет.
+2. Неизвестная `DomainError`/`ApplicationError` или необработанное исключение → `500 SERVER_ERROR`, а не 400: неизвестная серверная ошибка не должна выглядеть как ошибка клиента.
+3. `RequestValidationError` → `422 VALIDATION_ERROR`. `StarletteHTTPException` маппится явно (`404 → NOT_FOUND`, `405 → METHOD_NOT_ALLOWED`, `415 → UNSUPPORTED_MEDIA_TYPE`), а не через «любой 409 = `ROOM_CLOSED`». 409 без доменной ошибки — дефект: presentation отдаёт 500, а не подменяет код.
+4. `500` и `503` может вернуть любой endpoint; в списках ошибок ниже они не дублируются. `503 SERVICE_UNAVAILABLE` — только при недоступной зависимости (PostgreSQL/Redis) или неконфигурируемом TURN, а не при ошибке валидации.
+5. **Исключение — health/readiness:** `GET /health/ready` при 503 отдаёт `{status: "unavailable", version, checks}`, а не конверт `error` (§1.1). Это единственное исключение: оркестратору нужны имена проверок, а не машинный код ошибки.
+6. `details` сериализуется через `jsonable_encoder`: значения из Pydantic `ctx` могут быть не JSON-примитивами.
+
 ### 0.3 Семейства кодов ошибок (общие для REST и WS)
 
-| code | HTTP | WS close | Смысл |
-|---|---|---|---|
-| `VALIDATION_ERROR` | 422 | — | невалидный запрос (pydantic) |
-| `UNAUTHENTICATED` | 401 | 4401 | токен отсутствует/невалиден/истёк |
-| `FORBIDDEN` | 403 | 4403 | нет прав (не владелец, не участник) |
-| `NOT_FOUND` | 404 | 4404 | сущность не найдена |
-| `USERNAME_INVALID` | 422 | — | ник пуст, слишком длинный/короткий, недопустимые символы |
-| `USERNAME_TAKEN` | 409 | — | ник занят другим игроком |
-| `ROOM_NOT_FOUND` | 404 | 4404 | комната не существует |
-| `ROOM_FULL` | 409 | 4409 | комната заполнена (2/2) |
-| `ROOM_CLOSED` | 409 | 4409 | комната уже в состоянии матча/завершена |
-| `ALREADY_IN_ROOM` | 409 | — | игрок уже состоит в другой активной комнате |
-| `NOT_IN_ROOM` | 403 | 4403 | действие вне комнаты |
-| `TOO_MANY_REQUESTS` | 429 | — | rate limit (с `Retry-After` и `details.limit`) |
-| `SERVER_ERROR` | 500 | 4500 | внутренняя ошибка |
+| code | HTTP | WS close | Когда | Терминально для WS? |
+|---|---|---|---|---|
+| `VALIDATION_ERROR` | 422 | — | невалидное тело/кадр/параметр: pydantic, битый JSON, `x`/`y` вне `[0,1]` | **Нет**: error-кадр, соединение остаётся |
+| `METHOD_NOT_ALLOWED` | 405 | — | маршрут существует, метод не разрешён | — (REST) |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | — | `Content-Type` не JSON | — (REST) |
+| `UNAUTHENTICATED` | 401 | 4401 | токен отсутствует/невалиден/истёк; `sub` не соответствует существующему игроку | Да |
+| `FORBIDDEN` | 403 | 4403 | нет прав: не host, не участник, signaling не участнику комнаты | Да |
+| `NOT_FOUND` | 404 | 4404 | маршрут/сущность не найдена | Да |
+| `USERNAME_INVALID` | 422 | — | ник пуст, слишком длинный/короткий, недопустимые символы | — (REST) |
+| `USERNAME_TAKEN` | 409 | 4409 | ник уже занят **в этой комнате** | Да |
+| `ROOM_NOT_FOUND` | 404 | 4404 | комнаты нет, TTL истёк, комната `finished` или удалена | Да |
+| `ROOM_FULL` | 409 | 4409 | комната заполнена (2/2) | Да |
+| `ROOM_CLOSED` | 409 | 4409 | комната завершена (`finished`) | Да |
+| `ALREADY_IN_ROOM` | 409 | 4409 | игрок уже состоит в **другой** активной комнате | Да |
+| `INVALID_ROOM_STATE` | 409 | 4409 | операция недопустима в текущем состоянии комнаты/матча (например, `join_room` при `running`) | Да |
+| `NOT_IN_ROOM` | 403 | 4403 | действие вне комнаты | Да |
+| `JOIN_TIMEOUT` | 408 | 4408 | первое сообщение клиента — не `join_room` за 5 с | Да |
+| `TOO_MANY_REQUESTS` | 429 | 4429 | превышен лимит §0.6 | Да (после error-кадра) |
+| `SERVER_ERROR` | 500 | 4500 | необработанная/неизвестная ошибка | Да |
+| `SERVICE_UNAVAILABLE` | 503 | — | зависимость недоступна; health — особый конверт §1.1 | — (REST) |
 
 Close-коды жизненного цикла соединения не соответствуют ни одному коду ошибки и дополняют эту таблицу:
 
@@ -83,8 +97,17 @@ Close-коды жизненного цикла соединения не соо�
 |---|---|---|
 | `1000` | сервер закрывает соединение штатно | нормальное закрытие |
 | `4001` | нет входящих кадров дольше heartbeat-таймаута (§4) | idle-timeout, игрок не считается покинувшим |
+| `4401` | невалидная/отсутствующая аутентификация | auth |
+| `4403` | нет прав или действие вне комнаты | forbidden |
+| `4404` | комната не найдена | not found |
+| `4408` | не пришёл `join_room` за `join_room_timeout` | join timeout |
+| `4409` | конфликт входа: full/closed/invalid state/username taken/already in room | join conflict |
+| `4429` | устойчивый rate-limit abuse | rate limit |
+| `4500` | внутренняя ошибка сервера | server error |
 
-**Полный набор WS close-кодов:** `1000`, `4001`, `4401`, `4403`, `4404`, `4409`, `4500`. Здесь и в §2.1 список обязан совпадать; расхождение означает, что клиент не сможет отличить штатное закрытие от ошибки.
+**Полный набор WS close-кодов:** `1000`, `4001`, `4401`, `4403`, `4404`, `4408`, `4409`, `4429`, `4500`. Здесь и в §2.1 список обязан совпадать; расхождение означает, что клиент не сможет отличить штатное закрытие от ошибки.
+
+**Правило error-before-close.** Для любого прикладного close (`4401`, `4403`, `4404`, `4408`, `4409`, `4429`, `4500`) сервер сначала отправляет `error` с точным `code` (§2.2), затем закрывает соединение. `1000` (штатное закрытие) и `4001` (idle-timeout) — исключения: error-кадр не нужен. Клиент обязан читать `error`, а не угадывать причину по close-коду: `4409` намеренно объединяет несколько конфликтов, точный код — в кадре. `VALIDATION_ERROR` — единственная WS-ошибка, которая не закрывает соединение; повторный абьюз обрабатывается как `TOO_MANY_REQUESTS` + close `4429` (§0.6).
 
 ### 0.4 JWT: подпись RS256, ключи и что нужно фронтенду
 
@@ -156,6 +179,43 @@ presentation/
 
 Правила, которые за этим стоят (архитектурный документ §4.2): версия не импортирует версию; транспорт не импортирует транспорт; общий код версии живёт в `v1/schemas/` и `v1/dependencies/`, общий код всех версий — в корне `presentation/`; префиксы читаются из `core/config.py`, а не из соседнего пакета; зависимости делятся по смыслу (корень — «как получить хендл», версия — «что это значит в v1», транспорт — «как пришёл ввод»), поэтому WS получает собственный провайдер токена, а не копию HTTP-овского; бизнес-правила не переезжают в Pydantic-схемы; версионируется форма, а не код.
 
+### 0.6 Rate limits и анти-абьюз
+
+Лимиты — часть контракта: клиент обязан обрабатывать `429`/`4429` и `Retry-After`, даже если конкретный лимит ещё не реализован или временно не срабатывает. Ключ лимита всегда включает действие и идентичность, иначе лимит одного игрока расходуется другим.
+
+| Действие | Ключ | Лимит по умолчанию | Конфиг | При превышении |
+|---|---|---|---|---|
+| `POST /api/v1/auth/guest` | client IP | 10 / 60 с | `GAME_GUEST_AUTH_PER_MINUTE` | 429 `TOO_MANY_REQUESTS` |
+| `POST /api/v1/rooms` | `player_id` | 5 / 60 с | `GAME_ROOMS_PER_MINUTE` | 429 `TOO_MANY_REQUESTS` |
+| `GET /api/v1/rooms/{code}` | client IP | 30 / 60 с | `GAME_ROOM_LOOKUP_PER_MINUTE` | 429 `TOO_MANY_REQUESTS` |
+| WS `join_room` | `player_id` | 10 / 60 с | `GAME_JOIN_ROOM_PER_MINUTE` | error `TOO_MANY_REQUESTS` + close `4429` |
+| WS `cursor_move` | `player_id` + `match_id` | 120 / 1 с | `GAME_CURSOR_RATE_LIMIT` | лишние сэмплы дропаются; при ≥2× лимита 5 с подряд — error + close `4429` |
+
+`DELETE /rooms/{code}`, `GET /leaderboard`, `GET /rtc/config` бизнес-лимита не имеют: их защищают авторизация, `Cache-Control`/TTL и (при необходимости) edge-лимит; edge-лимит обязан отдавать тот же конверт `error`, иначе он не является частью контракта. `client IP` берётся из доверенного прокси (`X-Forwarded-For` только от nginx), а не из произвольного заголовка клиента.
+
+**Форма 429 (REST):**
+
+```http
+HTTP/1.1 429 Too Many Requests
+Retry-After: 60
+```
+
+```json
+{
+  "error": {
+    "code": "TOO_MANY_REQUESTS",
+    "message": "Too many requests",
+    "details": { "limit": 5, "window_sec": 60, "retry_after_sec": 60 }
+  }
+}
+```
+
+`retry_after_sec` — консервативная верхняя граница: текущий порт `RateLimiter.check` возвращает только `bool`, поэтому точное оставшееся окно неизвестно. `Retry-After` равен этому же значению. После изменения порта (например, `check` → `consume` с остатком окна) поле можно уточнить, не меняя форму ответа.
+
+**Форма 429 (WS):** тот же `error`-кадр с `code=TOO_MANY_REQUESTS` и теми же `details`, затем close `4429`. Для одиночного `cursor_move` сверх лимита error-кадр не шлётся (это было бы amplification); дропается только сэмпл.
+
+**Порядок проверок:** аутентификация → существование игрока → rate limit → бизнес-правило. 429 не должен маскировать 401: запрос с невалидным/просроченным токеном получает 401, даже если IP/игрок исчерпал лимит. Для `POST /rooms` это означает, что 401 проверяется до 429, а `ALREADY_IN_ROOM` — после. У `POST /auth/guest` первых двух шагов нет (идентичности ещё не существует) — лимит по IP проверяется до создания/поиска игрока и не должен раскрывать, занят ли ник.
+
 ---
 
 ## 1. REST API v1
@@ -189,6 +249,8 @@ Liveness и readiness отвечают на разные вопросы, поэ�
 
 `checks` сообщает только класс ошибки: ни DSN, ни пароль, ни внутренний хост в публичный ответ не попадают. Все зависимости опрашиваются всегда, а не до первой неудачи, — иначе «готовость» сообщала бы половину своих результатов и оставшийся диагноз пришлось бы искать в логах.
 
+> **Исключение из §0.2.** 503 readiness — единственный ответ, который не заворачивается в `{error: ...}`: `status/version/checks` — это машинно-читаемый контракт оркестратора. Остальные ошибки health (например, 500 при падении самого процесса) используют общий конверт, если процесс ещё способен ответить. `GET /health/live` и `GET /health` при живом процессе всегда 200; 500 у них означает, что процесс не может обслужить запрос, и конверт может быть недоступен.
+
 #### `GET /health`
 
 Алиас `/health/live`, оставлен для обратной совместимости. Это **не** алиас `/health/ready`: молчаливая смена смысла уже настроенного маршрута превратила бы все существующие проверки в ложно-зелёные — ровно тот дефект, ради которого endpoints и разделены.
@@ -219,7 +281,7 @@ Content-Type: application/json
 ```
 `is_new` — `true` если аккаунт создан сейчас, `false` если это повторный вход существующего игрока (ник уже был). **Поведение:** ник уникален; повторный вход с тем же ником возвращает того же игрока и новый токен (is_new=false) — гостевой вход без пароля, поэтому «повторный вход = тот же ник = тот же аккаунт». См. корнер-кейсы KC-A2, KC-A3.
 
-Ошибки: `USERNAME_INVALID` (422), `USERNAME_TAKEN` (409 — только если на будущее введём строгий режим; в MVP превращается в повторный вход).
+Ошибки: `USERNAME_INVALID` (422), `TOO_MANY_REQUESTS` (429 — лимит §0.6), `SERVER_ERROR` (500). `USERNAME_TAKEN` (409) зарезервирован для будущего строгого режима; в MVP повторный ник — это повторный вход (KC-A2), а не ошибка. Ответ 429 не должен раскрывать, существует ли ник: сообщение и `details` одинаковы для нового и существующего игрока.
 
 ### 1.3 Профиль текущего игрока
 
@@ -241,7 +303,7 @@ Authorization: Bearer <token>
 ```
 Правила: `matches_played` — число **сохранённых** матчей игрока, а не сумма `wins + losses`. Ничья сохраняется в БД (`winner_id = null`) и **увеличивает** `matches_played`, но не меняет `wins`/`losses`; `aborted` не сохраняется и не считается. `wins + losses` совпадает с `matches_played` только при отсутствии ничьих. `current_room_code` — код **активной** комнаты игрока (`waiting`/`running`) или `null`; берётся из реестра активных комнат (§1.4), а не из записи игрока.
 
-Ошибки: `UNAUTHENTICATED` (401).
+Ошибки: `UNAUTHENTICATED` (401 — токен отсутствует, невалиден, истёк или `sub` не соответствует существующему игроку), `SERVER_ERROR` (500). 429 нет: профиль читается по уже проверенному токену.
 
 ### 1.4 Создание комнаты
 
@@ -265,9 +327,9 @@ Content-Type: application/json
   "share_url": "https://<host>/join/A7K2"
 }
 ```
-Правила: код 4 символа A–Z0–9 (без похожих 0/O/1/I), уникален среди активных комнат; создатель становится host и автоматически считается первым участником (но НЕ «ready», пока не пришлёт `ready`); срок жизни пустой комнаты ~6 мин. `share_url` собирается из `FRONTEND_URL` конфига (`<FRONTEND_URL>/join/<room_code>`), хардкод хоста запрещён (§8 п. 2). См. KC-R1…KC-R4.
+Правила: код 4 символа A–Z0–9 (без похожих 0/O/1/I), уникален среди активных комнат; создатель становится host и автоматически считается первым участником (но НЕ «ready», пока не пришлёт `ready`); `expires_at = created_at + room_existing_timeout` (360 с по умолчанию). TTL действует на `waiting`-лобби и не зависит от числа участников: host уже участник с момента создания, поэтому «жизнь пустой комнаты» — неточная формулировка. `running`/`finished` по TTL не sweep-ятся. `room_existing_timeout=0` означает мгновенное истечение и допустим только в тестах. `share_url` собирается из `FRONTEND_URL` конфига (`<FRONTEND_URL>/join/<room_code>`), хардкод хоста запрещён (§8 п. 2). См. KC-R1…KC-R7.
 
-Ошибки: `UNAUTHENTICATED` (401), `ALREADY_IN_ROOM` (409), `TOO_MANY_REQUESTS` (429).
+Ошибки: `UNAUTHENTICATED` (401 — нет/невалиден токен или `player_id` не существует), `TOO_MANY_REQUESTS` (429 — лимит §0.6), `ALREADY_IN_ROOM` (409 — игрок уже в другой активной комнате; `details.room_code`), `SERVER_ERROR` (500). Порядок проверок: 401 → 429 → 409; 429 не маскирует невалидную идентичность.
 
 ### 1.5 Получение комнаты (страница «вы входите по ссылке»)
 
@@ -289,9 +351,11 @@ Authorization: Bearer <token>   # опционально для просмотр
   "expires_at": "2026-09-16T14:26:30Z"
 }
 ```
-Используется фронтом до открытия WS, чтобы проверить существование и заполненность комнаты (KC-R3). Не раскрывает секретов; для `running` комнаты НЕ отдаёт `status=waiting`, а `status=running`.
+Используется фронтом до открытия WS, чтобы проверить существование и заполненность комнаты (KC-R3). Не раскрывает секретов; для `running` комнаты НЕ отдаёт `status=waiting`, а `status=running`. `finished`, удалённая или истёкшая по TTL комната → 404. Проверка TTL выполняется на read-path по `clock`, а не только фоновым sweeper'ом: иначе до следующего прохода можно увидеть и попытаться войти в истёкшую комнату.
 
-Ошибки: `ROOM_NOT_FOUND` (404).
+`Authorization` опционален: без заголовка — анонимный просмотр; с невалидным/просроченным заголовком — 401, а не молчаливый анонимный доступ. `player_id` для этого эндпоинта не обязателен (в отличие от `GetRoomQuery` в текущем коде — это расхождение зафиксировано в `use-case-coverage.md` §7).
+
+Ошибки: `ROOM_NOT_FOUND` (404 — нет, истекла, `finished`, удалена), `UNAUTHENTICATED` (401 — заголовок передан, но невалиден/просрочен), `VALIDATION_ERROR` (422 — код не 4 символа A–Z0–9), `TOO_MANY_REQUESTS` (429 — лимит §0.6), `SERVER_ERROR` (500).
 
 ### 1.6 Выход из комнаты / удаление (опционально, REST)
 
@@ -299,7 +363,11 @@ Authorization: Bearer <token>   # опционально для просмотр
 DELETE /api/v1/rooms/{room_code}
 Authorization: Bearer <token>
 ```
-**204** — host закрывает комнату (состояние `finished` / удаление из in-memory реестра), участники получают `room_closed` по WS. Не-host → `FORBIDDEN` (403). Дисконнект host'а НЕ удаляет комнату — комната живёт до таймаута (KC-R4).
+**204** — host закрывает комнату. В `waiting` комната удаляется, участники получают `room_closed{reason:"host_deleted"}`. В `running` матч сначала завершается как `aborted` (`match_finished{reason:"aborted"}`, статистика не пишется), затем приходит `room_closed{reason:"host_deleted"}`. Не-host → `FORBIDDEN` (403). Дисконнект host'а НЕ удаляет комнату — комната живёт до grace/TTL (KC-R4).
+
+**Идемпотентность:** повторный `DELETE` после успешного закрытия возвращает 404, потому что ресурса уже нет; клиент считает успехом и 204, и 404. `DELETE` необратим: новую комнату с тем же кодом можно создать только как новый ресурс.
+
+Ошибки: `UNAUTHENTICATED` (401 — нет/невалиден токен или `player_id` не существует), `FORBIDDEN` (403 — caller не host), `ROOM_NOT_FOUND` (404 — комнаты нет, TTL истёк, уже удалена или `finished`), `SERVER_ERROR` (500). 429 нет: операция защищена host-проверкой, а не лимитом.
 
 ### 1.7 Доска лидеров
 
@@ -317,6 +385,8 @@ GET /api/v1/leaderboard
 }
 ```
 Правила: ≤100 записей, сортировка по `wins DESC`, затем `losses ASC`, затем `created_at ASC` (детерминированный порядок при равенстве побед — KC-L1). Не требует аутентификации (FR-12). Кэш: `Cache-Control: public, max-age=30`.
+
+Ошибки: `SERVER_ERROR` (500), `SERVICE_UNAVAILABLE` (503 — PostgreSQL недоступен). 429 нет: ответ кэшируется на 30 с; если позже появится edge-лимит, он обязан отдавать конверт §0.2.
 
 ### 1.8 TURN/ICE серверы (для WebRTC)
 
@@ -389,6 +459,8 @@ Authorization: Bearer <token>
 > - `turn:/turns:` URL + `username` + `credential` + `credentialType` + `ttl_sec` — только если TURN включён, чтобы гарантировать соединение при любом NAT (R-01) и ограничить срок действия секрета (R-08).
 >   `credentialType` оставлен в `camelCase` исключительно потому, что это точное поле RTCIceServer (совместимость с браузером). Отступление от snake_case зафиксировано в §0.1.
 > Это ровно то, что фронт подставляет в `RTCPeerConnection({ iceServers })` для установки P2P-видеоканала; сервер сам в медиапоток не втянут (NFR-03).
+
+Ошибки: `UNAUTHENTICATED` (401 — токен отсутствует/невалиден/истёк), `SERVICE_UNAVAILABLE` (503 — `TURN_ENABLED=true`, но `TURN_STATIC_AUTH_SECRET`/`TURN_URLS` не сконфигурированы; в проде это должен ловить startup guard), `SERVER_ERROR` (500). Если TURN выключен — 200 со `stun:`-серверами без `turn:`. 429 нет: credentials короткоживущие и не требуют отдельного лимита.
 
 ---
 
@@ -484,8 +556,9 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 ```
 
 - Токен передаётся **query-параметром** (браузерные WS не поддерживают заголовки). См. KC-A4 (утечка токена в логи — рекомендация short-lived token).
-- Первое сообщение клиента обязано быть `join_room` в течение **5 сек**, иначе сервер закрывает с кодом `4401`.
-- WS close-коды приложения: 4401 auth, 4403 forbidden, 4404 not found, 4409 room full/closed, 1000 normal, 4001 idle-timeout.
+- При отсутствующем/невалидном токене сервер принимает WS и сразу отправляет `error{UNAUTHENTICATED}` + close `4401`: браузер не показывает тело HTTP-ответа на failed upgrade, поэтому причина должна быть видна в WS.
+- Первое сообщение клиента обязано быть `join_room` в течение **5 сек** (`join_room_timeout`), иначе сервер отправляет `error{JOIN_TIMEOUT}` и закрывает с кодом `4408`. `4401` остаётся только для auth: клиент не должен путать «плохой токен» и «не прислал join_room».
+- WS close-коды приложения: `1000` normal, `4001` idle-timeout, `4401` auth, `4403` forbidden, `4404` not found, `4408` join timeout, `4409` join conflict (full/closed/invalid state/username taken/already in room), `4429` rate limit, `4500` server error. Полный набор и правило error-before-close — §0.3.
 
 ### 2.2 Конверт сообщения
 
@@ -494,7 +567,11 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 ```json
 { "type": "cursor_move", "data": { "x": 0.45, "y": 0.72 } }
 ```
-`type` — строка; `data` — объект (для `error` может отсутствовать и быть `{code,message}` прямо в data).
+`type` — строка; `data` — объект. Для `error` `data` обязателен и имеет вид `{ "code": "...", "message": "...", "details": {} }`; `details` — объект (может быть пустым), не строка и не массив. Плоский `{code,message}` без `data` запрещён.
+
+```json
+{ "type": "error", "data": { "code": "ROOM_FULL", "message": "Room is full", "details": { "room_code": "A7K2" } } }
+```
 
 ### 2.3 Client → Server
 
@@ -509,6 +586,36 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 | `webrtc_answer` | `{ "to": "player_id", "sdp": "..." }` | то же |
 | `ice_candidate` | `{ "to": "player_id", "candidate": { ... } }` | то же |
 | `leave_room` | `{}` | явный выход (KC-D2) |
+
+**Ошибки по кадрам и дедлайнам.** `—` в колонке close означает, что соединение остаётся открытым; error-кадр всё равно отправляется. Для terminal-ошибок сначала error, затем close (§0.3).
+
+| Кадр | Ошибки | close | Комментарий |
+|---|---|---|---|
+| `join_room` | `VALIDATION_ERROR` (битый `avatar_mode`) | — | невалидный payload можно исправить в пределах 5-секундного окна |
+| `join_room` | `UNAUTHENTICATED` | 4401 | токен не прошёл handshake |
+| `join_room` | `JOIN_TIMEOUT` | 4408 | кадр не пришёл за 5 с |
+| `join_room` | `ROOM_NOT_FOUND` | 4404 | комнаты нет/истекла/удалена |
+| `join_room` | `ROOM_FULL` | 4409 | 2/2 |
+| `join_room` | `ROOM_CLOSED` | 4409 | комната `finished` |
+| `join_room` | `INVALID_ROOM_STATE` | 4409 | комната `running`; join до старта невозможен |
+| `join_room` | `USERNAME_TAKEN` | 4409 | другой игрок с тем же ником уже в комнате |
+| `join_room` | `ALREADY_IN_ROOM` | 4409 | игрок уже в **другой** активной комнате |
+| `join_room` | `TOO_MANY_REQUESTS` | 4429 | лимит §0.6 |
+| `ready` / `unready` | `VALIDATION_ERROR` | — | битый payload |
+| `ready` / `unready` | `NOT_IN_ROOM` | 4403 | игрок не в комнате |
+| `ready` / `unready` | `INVALID_ROOM_STATE` | 4409 | матч уже стартовал |
+| `cursor_move` | `VALIDATION_ERROR` | — | `x`/`y` вне `[0,1]`; сэмпл отклонён (KC-M1) |
+| `cursor_move` | `NOT_IN_ROOM` | 4403 | игрок не в комнате |
+| `cursor_move` | `INVALID_ROOM_STATE` | — | матч не `ACTIVE`; сэмпл дропается |
+| `cursor_move` | `TOO_MANY_REQUESTS` | 4429 | устойчивый abuse ≥2× лимита 5 с (§0.6) |
+| `ping` | `VALIDATION_ERROR` | — | битый payload; heartbeat не сбрасывается |
+| `webrtc_*` | `VALIDATION_ERROR` | — | битый payload |
+| `webrtc_*` | `NOT_IN_ROOM` | 4403 | игрок не в комнате |
+| `webrtc_*` | `FORBIDDEN` | 4403 | `to` не участник этой комнаты |
+| `leave_room` | — | 1000 | идемпотентен: повторный `leave_room` — no-op, соединение закрывается штатно |
+| неизвестный `type` / битый JSON | `VALIDATION_ERROR` | — | повторный abuse → `TOO_MANY_REQUESTS` + `4429` |
+
+**Идемпотентность `join_room`.** Повторный `join_room` тем же `player_id` в ту же комнату возвращает `room_joined` с текущим состоянием и **не** рассылает повторный `player_joined`; это не `USERNAME_TAKEN` и не `ALREADY_IN_ROOM`. `ALREADY_IN_ROOM` — только если игрок уже в другой активной комнате. `player_id` берётся из JWT, а не из кадра, поэтому подменить его нельзя.
 
 ### 2.4 Server → Client
 
@@ -528,9 +635,11 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 | `match_resumed` | `{ "players": [...] }` | переподключение успешно (FR-19) |
 | `room_closed` | `{ "reason": "host_deleted" \| "timeout" \| "server" }` | комната закрыта |
 | `quest_updated` | **v2** — `{ "quest_id", "progress", "completed" }` | FR-16/17 (см. раздел 7) |
-| `error` | `{ "code", "message", "details": {} }` | после ошибки сервер обычно закрывает WS |
+| `error` | `{ "code", "message", "details": {} }` | terminal close предваряется error-кадром (кроме `1000`/`4001`); `VALIDATION_ERROR` — non-terminal; `details` — объект |
 
 `webrtc_offer`/`webrtc_answer`/`ice_candidate` — только проброс; сервер никогда не хранит и не логирует SDP/кандидатов (NFR-03, R-08).
+
+`error` — кадр причины: для terminal-ошибок он идёт перед close, для `VALIDATION_ERROR` соединение остаётся открытым. Клиент принимает решение по `code`, а `message` показывает человеку. `4409` объединяет несколько конфликтов, поэтому причина всегда уточняется в `error.code` (`ROOM_FULL`, `ROOM_CLOSED`, `INVALID_ROOM_STATE`, `USERNAME_TAKEN`, `ALREADY_IN_ROOM`).
 
 ### 2.5 `game_started`
 
@@ -628,13 +737,18 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 | Базовая скорость картошки | ~0.5/с + доля скорости курсора при отскоке (FR-07) |
 | Макс. скорость картошки | cap 1.5/с (защита от взрыва физики) |
 | Макс. скорость курсора (анти-чит) | 3.0/с между сэмплами; свыше = телепорт → отклоняется (FR-18) |
-| Rate limit `cursor_move` | 120/с, лишнее дропается (клиент шлёт ≤60/с) |
+| Rate limit `cursor_move` | 120/с, лишнее дропается (клиент шлёт ≤60/с); ≥240/с 5 с подряд → `TOO_MANY_REQUESTS` + close `4429` |
 | Длительность матча | 90 с |
 | Победа | меньше пропущенных голов; ничья = draw, статистика не меняется (FR-10) |
 | Heartbeat | ping каждые 5 с, таймаут 15 с (≈3 пропущенных ping → close `4001`) |
 | Grace reconnect | 10 с (FR-19) |
-| Join timeout | 5 с без `join_room` → close 4401 |
-| Комната пустая живёт | ~6 мин |
+| Join timeout | 5 с без `join_room` → error `JOIN_TIMEOUT` + close `4408` |
+| Rate limit `join_room` | 10/60 с на игрока → error `TOO_MANY_REQUESTS` + close `4429` |
+| Rate limit `POST /rooms` | 5/60 с на игрока → 429 |
+| Rate limit `POST /auth/guest` | 10/60 с на IP → 429 |
+| Rate limit `GET /rooms/{code}` | 30/60 с на IP → 429 |
+| TTL комнаты | `created_at + room_existing_timeout` = 360 с; только `waiting`; `running`/`finished` не sweep-ятся; `0` — мгновенное истечение (только тесты) |
+| Sweep истёкших комнат | каждые 30 с (`room_sweep_interval`) |
 
 ---
 
@@ -651,11 +765,13 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 ### R. Комнаты
 - **KC-R1** — создание комнаты уже занятым игроком (в другой активной) → `ALREADY_IN_ROOM` 409.
 - **KC-R2** — host сам в первой комнате является первым участником, но не «ready», пока не пришлёт `ready`.
-- **KC-R3** — вход в несуществующую комнату (GET или WS) → `ROOM_NOT_FOUND` 404/4404.
+- **KC-R3** — вход в несуществующую, истёкшую или `finished` комнату (GET или WS) → `ROOM_NOT_FOUND` 404/4404.
 - **KC-R4** — дисконнект host'а не удаляет комнату: ждёт grace/reconnect/таймаут.
 - **KC-R5** — третий игрок → `ROOM_FULL` 409/4409.
-- **KC-R6** — истечение пустой комнаты (~6 мин) → `room_closed{reason:timeout}`.
+- **KC-R6** — истечение `waiting`-комнаты (`created_at + room_existing_timeout`, 360 с) → `room_closed{reason:"timeout"}`. `running`/`finished` по TTL не sweep-ятся; `0` — мгновенное истечение (только тесты). После истечения GET/join дают 404/4404, даже если sweeper ещё не прошёл.
+- **KC-R7** — `join_room` в `running`-комнату → `INVALID_ROOM_STATE` 409/4409; в `finished` → `ROOM_CLOSED` 409/4409. Подключение к матчу — только через reconnect (KC-D3), не через `join_room`.
 - **KC-J1** — второй игрок вошёл в комнату до старта: сервер рассылает `player_joined` всем, включая вошедшего, с его `player_id`, `username` и `avatar_mode`. Проверяется, что у каждого участника список `players` одинаков и не расходится с тем, что вернул `room_joined`.
+- **KC-J2** — повторный `join_room` тем же `player_id` в ту же комнату идемпотентен: возвращается `room_joined`, повторный `player_joined` не рассылается, `USERNAME_TAKEN`/`ALREADY_IN_ROOM` не возникают.
 
 ### S. Старт
 - **KC-S1** — ready от обоих → автостарт (задержка из конфига, default ≤3 с); матч не стартует при 1 ready (FR-20).
@@ -666,7 +782,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 - **KC-M1** — x=0.45/y=0.72 валидны; x=1.2 или y=-0.1 → отклонено (`VALIDATION_ERROR` по WS, событие `error`).
 - **KC-M2** — телепорт (скорость > 3.0/с) → сэмпл игнорируется (курсор остаётся на последней валидной позиции). FR-18.
 - **KC-M3** — спам >120 cursor_move/с → лишнее дропается (rate limit), не разрыв (KC-M4).
-- **KC-M4** — длительный спам/абьюз → `TOO_MANY_REQUESTS`/close 4409 с backoff.
+- **KC-M4** — устойчивый спам ≥240 cursor_move/с в течение 5 с подряд → `TOO_MANY_REQUESTS` + close `4429` с backoff ≥5 с. Одиночное превышение лимита закрытия не даёт; клиент обязан не повторять кадры чаще 120/с.
 
 ### G. Геометрия/поле
 - **KC-G1** — два клиента с разным разрешением окна: оба рисуют одинаково, т.к. координаты нормализованы и геометрию шлёт сервер.
@@ -720,7 +836,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 | FR-08 | §3.2 authoritative, KC-C3 (CCD) |
 | FR-09 | §2.4 `goal_scored`/`respawn`, KC-SC1 |
 | FR-10 | §2.7 `match_finished` (timer/draw), KC-SC3 |
-| FR-11 | §2.7 (wins/losses уже в БД), persistent |
+| FR-11 | §2.7 (wins/losses уже в БД), `player_repository.update_stats`; ничья увеличивает `matches_played`, не меняя wins/losses |
 | FR-12 | §1.7 leaderboard ≤100 |
 | FR-13 | §2.4 `player_disconnected`, KC-D1 |
 | FR-14 | §2.3/2.4 signaling, §1.8 TURN |
