@@ -368,11 +368,11 @@ class Match:
     potato: Potato
     score: dict[PlayerId, int]
 
-    def tick(self, dt: float) -> list[DomainEvent]:
+    def tick(self, dt: float, *, now: datetime) -> list[DomainEvent]:
         ...
 ```
 
-Здесь нет FastAPI и SQLAlchemy.
+`now` приходит из application-порта `Clock`; домен не вызывает `datetime.now`. Здесь нет FastAPI и SQLAlchemy.
 
 ### Application
 
@@ -436,6 +436,10 @@ Redis
 ```
 
 ### Presentation
+
+> **Статус: WIP.** В текущем срезе presentation не синхронизирован с application:
+> `main.py`, HTTP-роутеры и WS-handlers — наброски. Ниже — целевая ответственность
+> слоя, а не отчёт о готовности.
 
 Presentation отвечает:
 
@@ -1032,12 +1036,12 @@ error
 > **Правила игры (физика, счёт, завершение, анти-чит, корнер-кейсы) — `docs/game-rules.md`.**
 > Это единый источник истины о геймплее: агенты обязаны читать его перед правкой `backend/src/app/domain/**`.
 
-Это центральная часть backend. Весь игровой цикл живёт в домене — в агрегате `Match`: метод `tick(dt)` за один шаг получает ввод игроков, продвигает физику, проверяет столкновения и голы, обновляет счёт и таймер, а наружу возвращает список доменных событий. Application-слой только планирует вызовы `Match.tick(dt)` с частотой тика и рассылает эти события.
+Это центральная часть backend. Весь игровой цикл живёт в домене — в агрегате `Match`: метод `tick(dt, *, now)` за один шаг получает ввод игроков, продвигает физику, проверяет столкновения и голы, обновляет счёт и таймер, а наружу возвращает список доменных событий. Application-слой только планирует вызовы `Match.tick(dt, now=clock.now())` с частотой тика и рассылает эти события; `now` — aware UTC-момент, домен системные часы не читает.
 
 ```text
 Room
  │
- └── Match.tick(dt)
+ └── Match.tick(dt, now=clock.now())
        │
        ├── advance physics (potato)
        │
@@ -2077,7 +2081,7 @@ opposite direction
 
 ## Этап 15 — Тик матча
 
-Реализовать в агрегате `Match` метод `tick(dt)`. Он должен:
+Реализовать в агрегате `Match` метод `tick(dt, *, now)`. Он должен:
 
 ```text
 1. Получить input игроков

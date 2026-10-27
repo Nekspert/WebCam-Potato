@@ -16,10 +16,10 @@
 
 | Use case | Триггер | FR/NFR | Контракт | KC | Статус |
 |---|---|---|---|---|---|
-| `CreateGuestPlayerUseCase` | `POST /api/v1/auth/guest` | FR-01 | §1.2 | KC-A1…A3 | реализован; limiter отсутствует |
+| `CreateGuestPlayerUseCase` | `POST /api/v1/auth/guest` | FR-01 | §1.2 | KC-A1…A3 | реализован, тесты есть; лимит по IP |
 | `GetCurrentPlayerUseCase` | `GET /api/v1/players/me` | — (нужен §1.3) | §1.3 | — | реализован, тесты есть |
-| `CreateRoomUseCase` | `POST /api/v1/rooms` | FR-02 | §1.4 | KC-R1, KC-R2 | реализован, тесты есть; порядок 401→429 — привести |
-| `GetRoomUseCase` | `GET /api/v1/rooms/{code}` | FR-02 | §1.5 | KC-R3 | WIP: заглушка, нет `clock` и optional auth |
+| `CreateRoomUseCase` | `POST /api/v1/rooms` | FR-02 | §1.4 | KC-R1, KC-R2 | реализован, тесты есть |
+| `GetRoomUseCase` | `GET /api/v1/rooms/{code}` | FR-02 | §1.5 | KC-R3 | реализован, тесты есть; TTL на read-path, лимит по IP, optional auth |
 | `DeleteRoomUseCase` | `DELETE /api/v1/rooms/{code}` | FR-02 | §1.6 | KC-R4 | план |
 | `GetLeaderboardUseCase` | `GET /api/v1/leaderboard` | FR-12 | §1.7 | KC-L1, KC-L2 | план |
 | `GetRtcConfigUseCase` | `GET /api/v1/rtc/config` | FR-14 | §1.8 | KC-W3 | план |
@@ -143,10 +143,10 @@
 
 | Use case | Порты (методы) | Статус |
 |---|---|---|
-| `CreateGuestPlayerUseCase` | `player_repository.find_by_username/create`, `token_service.issue`, `rate_limiter.check` (IP) | реализован; limiter отсутствует |
+| `CreateGuestPlayerUseCase` | `player_repository.find_by_username/create`, `token_service.issue`, `rate_limiter.check` (IP) | реализован, тесты есть |
 | `GetCurrentPlayerUseCase` | `player_repository.find_by_id`, `room_repository.find_active_by_player` | реализован, тесты есть |
-| `CreateRoomUseCase` | `room_repository.find_by_code/find_active_by_player/create`, `player_repository.find_by_id`, `code_generator.next_code`, `clock.now`, `rate_limiter.check` | реализован; порядок 401→429 — привести |
-| `GetRoomUseCase` | `room_repository.find_by_code`, `clock.now` (TTL), `rate_limiter.check` (IP) | WIP: заглушка; нет `clock`, limiter и optional auth |
+| `CreateRoomUseCase` | `room_repository.find_by_code/find_active_by_player/create`, `player_repository.find_by_id`, `code_generator.next_code`, `clock.now`, `rate_limiter.check` | реализован, тесты есть |
+| `GetRoomUseCase` | `room_repository.find_by_code`, `clock.now` (TTL), `rate_limiter.check` (IP) | реализован, тесты есть |
 | `DeleteRoomUseCase` | `room_repository.find_by_code/delete`, `realtime_gateway.close_room`, `clock.now` (+ `FinishMatchUseCase` при `running`) | план |
 | `GetLeaderboardUseCase` | `leaderboard_repository.top(limit)` | план |
 | `GetRtcConfigUseCase` | `clock.now` (TTL TURN-credentials) + `TURNConfig` (`core/config.py`) | план |
@@ -158,7 +158,7 @@
 | `HandleHeartbeatUseCase` | `connection_registry.touch/find_idle`, `clock.now` | план; вместо пары `room_repository`+`clock` нужен last-seen |
 | `StartMatchUseCase` | `room_repository.find_by_code/save`, `match_store.put`, `realtime_gateway.broadcast`, `clock.now` (+ `RunMatchLoopUseCase`) | план |
 | `RunMatchLoopUseCase` | `match_store.get/list`, `clock.now`, `realtime_gateway.broadcast` (+ `FinishMatchUseCase`) | план |
-| `FinishMatchUseCase` | `match_store.get/remove`, `match_repository.save`, `player_repository.update_stats`, `realtime_gateway.broadcast`, `clock.now` | план; `Match._finalize` не должен брать `datetime.now` |
+| `FinishMatchUseCase` | `match_store.get/remove`, `match_repository.save`, `player_repository.update_stats`, `realtime_gateway.broadcast`, `clock.now` | план; домен уже принимает `now` снаружи |
 | `ExpireIdleRoomsUseCase` | `room_repository.find_expired(now)/delete`, `realtime_gateway.close_room`, `clock.now` | план; нужен `room_sweep_interval` |
 | `HandleDisconnectUseCase` | `connection_registry.remove`, `room_repository.find_by_code/save`, `realtime_gateway.broadcast`, `clock.now` (+ `FinishMatchUseCase`) | план |
 | `HandleReconnectUseCase` | `connection_registry.add`, `room_repository.find_by_code`, `match_store.get`, `realtime_gateway.send_to`, `clock.now` | план |
@@ -212,9 +212,9 @@
 | `ROOM_FULL` | domain | 409 | 4409 | `Room.add_player`, 2/2 |
 | `ROOM_CLOSED` | domain | 409 | 4409 | `Room.add_player`, комната `finished` |
 | `ALREADY_IN_ROOM` | application | 409 | 4409 | `CreateRoom`, `JoinRoom` — другая активная комната |
-| `INVALID_ROOM_STATE` | domain | 409 | 4409 | `Room.add_player`/`start_match`; `mark_ready` пока не проверяет state (§7) |
+| `INVALID_ROOM_STATE` | domain | 409 | 4409 | `Room.add_player`/`start_match`; `mark_ready` вне `waiting` |
 | `NOT_IN_ROOM` | domain | 403 | 4403 | `Room.mark_ready` вне комнаты; `leave_room` идемпотентен и ошибки не даёт |
-| `JOIN_TIMEOUT` | application/presentation | 408 | 4408 | WS-handler, `join_room` не пришёл за 5 с |
+| `JOIN_TIMEOUT` | application/presentation | 408 | 4408 | presentation (WS-handler, WIP), `join_room` не пришёл за 5 с |
 | `TOO_MANY_REQUESTS` | application | 429 | 4429 | `RateLimiter`, лимиты §0.6 |
 | `SERVER_ERROR` | presentation fallback | 500 | 4500 | неизвестная ошибка, необработанное исключение |
 | `SERVICE_UNAVAILABLE` | infrastructure/health | 503 | — | PostgreSQL/Redis недоступны; health — особый конверт |
@@ -235,17 +235,22 @@
 
 ## 7. Текущие расхождения docs ↔ код
 
-Это не «дырки в требованиях», а очередь реализации. Список нужен, чтобы статус `реализован` не читался как «весь контракт уже работает».
+Это не «дырки в требованиях», а очередь реализации. Срез §7 — **application/domain**.
+Presentation сейчас в работе и не синхронизирован с application: `main.py`, HTTP-роутеры,
+WS-handlers и схемы — наброски/WIP, а не текущие дефекты этого среза. Контракт §0–§2 для
+них остаётся целевым. Исключение — `presentation/errors.py`: маппинг уже приведён к
+§0.2/§0.3 (MRO-поиск, 500-фолбэк, 405/415/409/503, WS-коды, `jsonable_encoder`).
 
-- **Транспорт не собран.** `backend/src/app/main.py` пуст: `FastAPI`-приложение не создаётся, `register_exception_handlers` не вызывается, `presentation/v1/router.py` не подключается. `http/router.py` и `ws/handlers.py` — только docstring'и; `auth.py`, `rooms.py`, `leaderboard.py` не содержат роутов. Поэтому health/readiness и `presentation/errors.py` существуют как модули, но недоступны по HTTP, а WS-сценарии нельзя вызвать.
-- **`CreateRoomUseCase`** проверяет `rate_limiter` до `find_by_id`, поэтому 429 может маскировать 401. Контракт §0.6 требует порядок 401 → 429 → 409.
-- **`GetRoomUseCase`** — пустой dataclass; `GetRoomQuery.player_id` обязателен, хотя §1.5 разрешает анонимный просмотр; `clock` отсутствует, TTL на read-path не проверяется; `RoomDetailsResult` создан, но не используется.
-- **`RoomRepository`** не имеет `save(room)` и `find_expired(now)`; `RoomRecord` — frozen read model. Join/Ready/Leave/Expire не могут сохранить изменение агрегата. Нет optimistic lock или атомарного join: два одновременных join могут оба пройти проверку `2/2`.
-- **`Room.mark_ready`** не проверяет `is_waiting`: `ready`/`unready` после старта не даёт `INVALID_ROOM_STATE`, как требует §2.3. Проверка должна быть в домене, иначе use case сможет обойти правило.
-- **`HandleHeartbeatUseCase`** не имеет `connection_registry`/last-seen; **`ExpireIdleRoomsUseCase`** — `find_expired` и sweep-интервала; **`FinishMatchUseCase`** — `clock`, а `Match._finalize` ставит `ended_at = datetime.now` (`match.py:388`). `GameRulesConfig` уже содержит `room_sweep_interval`/`grace_reconnect`, но их никто не читает.
-- **`application/exceptions.py`**: дубль `NotInRoomError` удалён (остался доменный тип). `JoinTimeoutError` добавлен, но `presentation/errors.py` его не маппит (нужен 408/4408), и WS-handler его пока не поднимает.
-- **`presentation/errors.py`** ищет точный тип (не MRO): неизвестная `DomainError` отдаёт 400 вместо 500, `InvalidRoomStateError`/`JoinTimeoutError` отсутствуют в HTTP-таблице; `409` без доменной ошибки превращается в `ROOM_CLOSED` вместо 500; `405` → `VALIDATION_ERROR` вместо `METHOD_NOT_ALLOWED`; `415`/`503` не заведены и падают в `VALIDATION_ERROR`/`SERVER_ERROR`; WS-таблица не содержит `INVALID_ROOM_STATE`, `USERNAME_TAKEN`, `ALREADY_IN_ROOM`, `TOO_MANY_REQUESTS`, `JOIN_TIMEOUT`; `details` не сериализуется через `jsonable_encoder`. Health 503 со своим конвертом — наоборот, соответствует контракту (исключение §0.2).
-- **`CreateGuestPlayerUseCase` и `GetRoomUseCase`** не принимают `rate_limiter` (и `client_ip` в команде гостя); лимиты `POST /auth/guest` и `GET /rooms/{code}` из §0.6 не применяются. Ключи `guest_auth_per_minute`/`room_lookup_per_minute` в `GameRulesConfig` уже есть, но не читаются.
-- **`GameRulesConfig`** содержит `join_room_per_minute`, `room_sweep_interval`, `cursor_abuse_*`, `join_room_timeout`, `grace_reconnect`, но use cases/WS их не читают: лимит `join_room`, sweep и abuse-порог пока не реализованы.
-- **WS-обработчики** (`join_room`, `ready`, `cursor_move`, `webrtc_*`, `heartbeat`) не реализованы; таблица ошибок §2.3 — контракт для их реализации.
-- **Порты** `leaderboard_repository`, `match_repository`, `match_store`, `realtime_gateway`, `connection_registry` описаны, но файлов ещё нет.
+- **`RoomRepository`** не имеет `save(room)` и `find_expired(now)`; `RoomRecord` — frozen
+  read model. Join/Ready/Leave/Expire не могут сохранить изменение агрегата. Нет
+  optimistic lock или атомарного join: два одновременных join могут оба пройти проверку
+  `2/2`. Отложено до среза Join/Ready/Leave — в текущий срез не входит.
+- **`HandleHeartbeatUseCase`**, **`ExpireIdleRoomsUseCase`**, **`FinishMatchUseCase`**,
+  **`StartMatchUseCase`**, **`RunMatchLoopUseCase`** и остальные WS/фоновые use cases —
+  `план`. `GameRulesConfig` уже содержит `room_sweep_interval`, `grace_reconnect`,
+  `join_room_*`, `cursor_abuse_*`, но их читают только будущие use cases. Домен `Match`
+  уже принимает `now` снаружи (`start`/`tick`/`finish_by_timer`/`forfeit`/`abort`) и не
+  вызывает `datetime.now`.
+- **Порты** `leaderboard_repository`, `match_repository`, `match_store`,
+  `realtime_gateway`, `connection_registry` описаны в §5.1, но файлов ещё нет — они
+  появятся вместе с use cases, которые их требуют.

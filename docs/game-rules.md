@@ -88,19 +88,19 @@ MatchState: WAITING → ACTIVE → ENDED | ABORTED
 ```
 
 - **WAITING** — создан из комнаты (`Match.create_from_room`), ещё не запущен.
-- **ACTIVE** — `start(rules)` построил геометрию/курсоры/счёт, заспавнил картошку, пошёл таймер.
+- **ACTIVE** — `start(rules, now)` построил геометрию/курсоры/счёт, заспавнил картошку, пошёл таймер.
 - **ENDED** — дошёл до конца: `timer` (истёк таймер) или `forfeit` (соперник ушёл). Результат есть, статистика пишется.
 - **ABORTED** — доиграть не удалось (оба ушли / host закрыл комнату). Результата нет, не сохраняется.
 
 `FinishReason` различает причины: `timer` / `forfeit` / `aborted` (иначе ничья и тех. слив неразличимы, §2.7).
 
-Старт матча: `Room.start_match()` переводит комнату в `RUNNING` и отдаёт `Match` в состоянии `WAITING`; application-слой вызывает `match.start(rules)`. Домен не знает про WebSocket и планировщик.
+Старт матча: `Room.start_match(now=...)` переводит комнату в `RUNNING` и отдаёт `Match` в состоянии `WAITING`; application-слой вызывает `match.start(rules, now=clock.now())`. Домен не знает про WebSocket и планировщик.
 
 ---
 
 ## 5. Конвейер тика (единственно верный порядок)
 
-Каждый тик (`Match.tick(dt)`), 60 раз в секунду:
+Каждый тик (`Match.tick(dt, *, now)`), 60 раз в секунду:
 
 ```
 1. применить входы игроков      (уже лежат в курсорах: apply_cursor_input)
@@ -113,6 +113,8 @@ MatchState: WAITING → ACTIVE → ENDED | ABORTED
 ```
 
 `tick()` возвращает список доменных событий; рассылку делает presentation/application.
+
+`now` — aware UTC-момент, который передаёт application (`Clock.now()`). Домен не читает системные часы: `started_at`/`ended_at` — метаданные, а таймер и синхронизация с фронтом идут по `elapsed_sec`/`seq`/`t`. Поэтому backend и frontend не зависят от расхождения часов.
 
 **Важно (KC-SC4):** гол обрабатывается **до** проверки таймера — гол на последнем тике засчитывается.
 
@@ -159,14 +161,14 @@ timer = 0 (elapsed ≥ match_duration)
 - Причина `timer` (FR-10, KC-SC3). Ничья — **штатный** исход, овертайма нет.
 - `reason=forfeit` — соперник покинул/таймаут: оставшемуся победа (KC-D1). `score` остаётся как есть.
 - `reason=aborted` — доиграть не удалось: статистика не пишется, `winner_id = NULL`.
-- После финализации фиксируются `winner_id`, `loser_id`, `draw`, `finish_reason`, `ended_at`.
+- После финализации фиксируются `winner_id`, `loser_id`, `draw`, `finish_reason`, `ended_at` (из переданного `now`, не `datetime.now`).
 - `matches_played` игрока — число **сохранённых** матчей (включая ничьи); `aborted` не сохраняется и не считается. Это **не** `wins + losses`: ничья увеличивает `matches_played`, но не меняет `wins`/`losses`.
 
 ---
 
 ## 10. Ввод курсора и анти-чит (FR-18, KC-M1…M4)
 
-`Match.apply_cursor_input(player_id, x, y, now)` возвращает результат:
+`Match.apply_cursor_input(player_id, x, y, *, now)` возвращает результат:
 
 | Результат | Условие |
 |---|---|
@@ -191,7 +193,7 @@ timer = 0 (elapsed ≥ match_duration)
 - Явный `leave_room` до старта/в лобби → `player_left`, без штрафа.
 - Оба ушли / host закрыл комнату → `abort()`: `match_finished { reason: "aborted" }`, матч не сохраняется.
 
-Домен предоставляет `forfeit(player_id)` и `abort()`; таймеры grace/heartbeat ведёт application/infrastructure (Redis), домен только фиксирует результат.
+Домен предоставляет `forfeit(player_id, now=...)` и `abort(now=...)`; таймеры grace/heartbeat ведёт application/infrastructure (Redis), домен только фиксирует результат.
 
 ---
 
