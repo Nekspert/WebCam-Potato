@@ -13,6 +13,7 @@ from app.application.exceptions import (
 )
 from app.domain.exceptions import (
     DomainError,
+    InvalidRoomCodeError,
     InvalidRoomStateError,
     RoomClosedError,
     UsernameTakenError,
@@ -53,6 +54,13 @@ def client() -> TestClient:
     @app.get("/domain/known")
     async def _domain_known() -> dict[str, str]:
         raise RoomClosedError("Room closed", {"room_code": "A7K2"})
+
+    @app.get("/domain/invalid-room-code")
+    async def _domain_invalid_room_code() -> dict[str, str]:
+        raise InvalidRoomCodeError(
+            "Room code must be 4 characters",
+            {"alphabet": "A-HJ-NP-Z2-9"},
+        )
 
     @app.get("/domain/subclass")
     async def _domain_subclass() -> dict[str, str]:
@@ -111,6 +119,14 @@ def test_known_domain_error_keeps_code_and_details(client: TestClient) -> None:
             "details": {"room_code": "A7K2"},
         }
     }
+
+
+def test_invalid_room_code_is_validation_error(client: TestClient) -> None:
+    response = client.get("/domain/invalid-room-code")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert response.json()["error"]["details"] == {"alphabet": "A-HJ-NP-Z2-9"}
 
 
 def test_subclass_is_resolved_through_mro(client: TestClient) -> None:

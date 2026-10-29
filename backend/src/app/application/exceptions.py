@@ -32,6 +32,18 @@ class AlreadyInRoomError(ApplicationError):
     code = "ALREADY_IN_ROOM"
 
 
+class RoomCodeConflictError(ApplicationError):
+    """Storage rejected a room code because it is already taken."""
+
+    code = "ROOM_CODE_CONFLICT"
+
+
+class ActiveRoomConflictError(ApplicationError):
+    """Storage rejected a room because its host already has an active room."""
+
+    code = "ACTIVE_ROOM_CONFLICT"
+
+
 class TooManyRequestsError(ApplicationError):
     """Rate limit exceeded."""
 

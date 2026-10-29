@@ -27,6 +27,7 @@ from ..application.exceptions import (
 )
 from ..domain.exceptions import (
     DomainError,
+    InvalidRoomCodeError,
     InvalidRoomStateError,
     InvalidUsernameError,
     NotInRoomError,
@@ -42,6 +43,7 @@ logger = logging.getLogger(__name__)
 ERROR_TO_HTTP_STATUS: dict[type[Exception], int] = {
     # Domain errors
     InvalidUsernameError: 422,
+    InvalidRoomCodeError: 422,
     UsernameTakenError: 409,
     RoomFullError: 409,
     RoomClosedError: 409,

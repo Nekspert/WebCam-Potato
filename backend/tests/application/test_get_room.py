@@ -11,6 +11,7 @@ from app.application.exceptions import RoomNotFoundError, TooManyRequestsError
 from app.application.use_cases import GetRoomUseCase
 from app.core.config import GameRulesConfig
 from app.domain.enums import AvatarMode, RoomState
+from app.domain.exceptions import InvalidRoomCodeError
 from app.domain.value_objects import PlayerId, Username
 from tests.application.fakes import (
     FakeClock,
@@ -72,6 +73,18 @@ async def test_maps_room_members_to_result_players(
 
 
 @pytest.mark.asyncio
+async def test_malformed_code_is_validation_error(
+    get_room: GetRoomUseCase,
+    room_repository: FakeRoomRepository,
+) -> None:
+    with pytest.raises(InvalidRoomCodeError) as raised:
+        await get_room.execute(_query("AB01"))
+
+    assert raised.value.code == "VALIDATION_ERROR"
+    assert room_repository.code_lookups == []
+
+
+@pytest.mark.asyncio
 async def test_missing_room_is_not_found(
     get_room: GetRoomUseCase,
     room_repository: FakeRoomRepository,
@@ -90,9 +103,7 @@ async def test_finished_room_is_not_found(
     room_repository: FakeRoomRepository,
     active_room_record: RoomRecord,
 ) -> None:
-    room_repository.seed_room(
-        replace(active_room_record, status=RoomState.FINISHED)
-    )
+    room_repository.seed_room(replace(active_room_record, status=RoomState.FINISHED))
 
     with pytest.raises(RoomNotFoundError):
         await get_room.execute(_query())
