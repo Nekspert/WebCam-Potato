@@ -64,7 +64,7 @@
 
 ### 3.1 TTL и лимиты (целевые значения)
 
-Эти значения описаны контрактом (`api-contract.md` §0.6, §4); ключи конфига уже есть в `GameRulesConfig`, но use cases читают их не все: лимиты `POST /auth/guest` и `GET /rooms/{code}` пока не применяются. Статус — `use-case-coverage.md` §5.1, §7.
+Эти значения описаны контрактом (`api-contract.md` §0.6, §4). Ключи конфига уже есть в `GameRulesConfig` и читаются реализованными use case: `guest_auth_per_minute` — `CreateGuestPlayerUseCase`, `room_lookup_per_minute` — `GetRoomUseCase`. Лимиты `join_room` и `cursor_move` относятся к ещё не реализованному WS-слою. Статус — `use-case-coverage.md` §5.1, §7.
 
 | Ключ | Env | Значение | Назначение |
 |---|---|---|---|
@@ -94,7 +94,7 @@ MatchState: WAITING → ACTIVE → ENDED | ABORTED
 
 `FinishReason` различает причины: `timer` / `forfeit` / `aborted` (иначе ничья и тех. слив неразличимы, §2.7).
 
-Старт матча: `Room.start_match(now=...)` переводит комнату в `RUNNING` и отдаёт `Match` в состоянии `WAITING`; application-слой вызывает `match.start(rules, now=clock.now())`. Домен не знает про WebSocket и планировщик.
+Старт матча: `Room.start_match(now=...)` требует, чтобы все участники были `ready`, переводит комнату в `RUNNING` и отдаёт `Match` в состоянии `WAITING`; application-слой вызывает `match.start(rules, now=clock.now())`. Если кто-то не готов, домен поднимает `INVALID_ROOM_STATE`. Домен не знает про WebSocket и планировщик.
 
 ---
 

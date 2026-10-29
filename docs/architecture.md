@@ -1854,8 +1854,8 @@ class RoomRepository(Protocol):
     async def find_by_code(self, code: RoomCode) -> RoomRecord | None: ...
     async def find_active_by_player(self, player_id: PlayerId) -> RoomRecord | None: ...
     async def create(self, room: Room) -> RoomRecord: ...
-    async def save(self, room: Room) -> RoomRecord: ...          # нужен Join/Ready/Leave
-    async def find_expired(self, now: datetime) -> list[Room]: ... # нужен sweep
+    async def save(self, room: Room) -> RoomRecord: ...
+    async def find_expired(self, now: datetime) -> list[Room]: ...
     async def delete(self, code: RoomCode) -> None: ...
 
 class RateLimiter(Protocol):
@@ -1875,6 +1875,8 @@ class TokenService(Protocol):
 Порты, которые ещё не заведены (план): `leaderboard_repository`, `match_repository`, `match_store`, `realtime_gateway`, `connection_registry`. Их отсутствие — причина, по которой `FinishMatch`, `ExpireIdleRooms`, heartbeat и reconnect пока не реализованы; см. `use-case-coverage.md` §7.
 
 `RoomRepository.save` и `find_expired` — целевые методы: в текущем порте их ещё нет, поэтому Join/Ready/Leave/Expire не могут сохранить изменение агрегата. Статус и план — `use-case-coverage.md` §5.1, §7.
+
+`RoomRepository.create` атомарен: уникальность активного кода и одну активную комнату на игрока обеспечивает реализация репозитория, а не предварительные чтения use case.
 
 Это очень важная часть Clean Architecture.
 

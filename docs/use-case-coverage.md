@@ -185,6 +185,7 @@
 
 - **`room_repository` нужен `GetCurrentPlayerUseCase`, хоть это и «профиль игрока».** Поле `current_room_code` (§1.3) — состояние **комнаты**, а не игрока: комнаты живут в реестре активных (in-memory/Redis, арх. §8) и не хранятся в `players`. Отсюда общий для трёх use case метод `find_active_by_player(player_id) -> RoomRecord | None` (активная = `waiting`/`running`): `CreateRoomUseCase` и `JoinRoomUseCase` используют его для проверки `ALREADY_IN_ROOM` (KC-R1), `GetCurrentPlayerUseCase` — чтобы заполнить `current_room_code` (`None`, если игрок не в комнате). `find_by_code(room_code) -> RoomRecord | None` — для `GetRoomUseCase`, `JoinRoomUseCase`, `DeleteRoomUseCase`.
 - **`room_repository` предоставляет запись агрегата, а не только `create/delete`.** `find_by_code` возвращает **frozen** `RoomRecord`; Join/Ready/Leave меняют `Room.members`, а не read model. Порт обязан давать `save(room: Room)` либо `find_by_code_for_update` + `save`. Для одновременного join двух игроков в 2-местную комнату — optimistic lock (`version`) или атомарный `add_player_atomic(code, player, avatar_mode)`; иначе оба проходят проверку `2/2` и в комнате оказывается трое.
+- **`room_repository.create` атомарен на уровне адаптера.** Уникальность активного `room_code` и одну активную комнату на игрока обеспечивает реализация репозитория (ограничения хранилища), а не предварительные чтения `CreateRoomUseCase`. Нарушения транслируются в `RoomCodeConflictError`/`ActiveRoomConflictError`; use case не должен трактовать свой `find_active_by_player`/`find_by_code` как гарантию.
 - **`player_repository` нужен `CreateRoomUseCase` для проверки личности.** `POST /rooms` (§1.4) не принимает `player_id` в теле: идентичность приходит из JWT, а `find_by_id` подтверждает, что игрок существует (иначе `UNAUTHENTICATED` 401) и даёт `username` для первого участника. Без этой проверки можно создать комнату для несуществующего `player_id`; это не «лишняя» зависимость.
 - **`CreateRoomUseCase` не принимает `avatar_mode`.** §1.4 принимает пустое тело `{}`; host до `join_room` создаётся с нейтральным `avatar_mode=webcam`. Выбор `webcam`/`avatar` приходит в `join_room` (§2.3, FR-15, KC-W2), поэтому `RoomPlayerRecord` его хранит, а `RoomPlayerResult` (§1.4) — нет.
 - **`expires_at` считает use case, а не репозиторий.** `room_existing_timeout` — правило игры (`GameRulesConfig`, §3 `game-rules.md`), а `Clock` — порт. `CreateRoomUseCase` создаёт `Room` с `ttl = room_existing_timeout`, домен вычисляет `expires_at = created_at + ttl`, репозиторий только сохраняет и возвращает его в `RoomRecord`. TTL действует на `waiting`; `0` — мгновенное истечение (только тесты). Read-path (`GetRoom`, `JoinRoom`) обязан проверять TTL по `clock`, иначе до sweep можно войти в истёкшую комнату.
@@ -200,7 +201,7 @@
 
 | Ошибка | Слой | REST | WS | Кто поднимает / триггер |
 |---|---|---|---|---|
-| `VALIDATION_ERROR` | presentation/pydantic | 422 | error, keep open | битый JSON, неверный payload, `x/y` вне `[0,1]` |
+| `VALIDATION_ERROR` | presentation/pydantic, domain | 422 | error, keep open | битый JSON, неверный payload, `x/y` вне `[0,1]`, невалидный `room_code` (`RoomCode`) |
 | `METHOD_NOT_ALLOWED` | presentation/Starlette | 405 | — | неподдерживаемый HTTP-метод |
 | `UNSUPPORTED_MEDIA_TYPE` | presentation/Starlette | 415 | — | не JSON `Content-Type` |
 | `UNAUTHENTICATED` | application/presentation | 401 | 4401 | нет/невалиден/истёк токен, неизвестный `player_id` |
@@ -212,7 +213,7 @@
 | `ROOM_FULL` | domain | 409 | 4409 | `Room.add_player`, 2/2 |
 | `ROOM_CLOSED` | domain | 409 | 4409 | `Room.add_player`, комната `finished` |
 | `ALREADY_IN_ROOM` | application | 409 | 4409 | `CreateRoom`, `JoinRoom` — другая активная комната |
-| `INVALID_ROOM_STATE` | domain | 409 | 4409 | `Room.add_player`/`start_match`; `mark_ready` вне `waiting` |
+| `INVALID_ROOM_STATE` | domain | 409 | 4409 | `Room.add_player`/`start_match` (включая неготового участника); `mark_ready` вне `waiting` |
 | `NOT_IN_ROOM` | domain | 403 | 4403 | `Room.mark_ready` вне комнаты; `leave_room` идемпотентен и ошибки не даёт |
 | `JOIN_TIMEOUT` | application/presentation | 408 | 4408 | presentation (WS-handler, WIP), `join_room` не пришёл за 5 с |
 | `TOO_MANY_REQUESTS` | application | 429 | 4429 | `RateLimiter`, лимиты §0.6 |
