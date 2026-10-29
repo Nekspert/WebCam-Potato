@@ -129,7 +129,7 @@ async def test_invalid_username_raises_before_touching_repository(
 ) -> None:
     with pytest.raises(InvalidUsernameError):
         await create_guest_player.execute(
-            _command("ab"),
+            _command("a"),
         )
 
     assert rate_limiter.calls == []

@@ -15,6 +15,7 @@ from app.domain.exceptions import InvalidRoomStateError
 from app.domain.value_objects import (
     Geometry,
     MatchId,
+    MatchParticipant,
     PlayerId,
     Position,
     Username,
@@ -34,7 +35,7 @@ def _room() -> Room:
         avatar_mode=AvatarMode.WEBCAM,
         ttl=TTL,
     )
-    room.add_player(Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM)
+    room.add_player(Player(username=Username("bob")), avatar_mode=AvatarMode.AVATAR)
     return room
 
 
@@ -65,10 +66,21 @@ class TestMatchCreate:
         assert isinstance(match.match_id, MatchId)
         assert match.room_code == room.code
         assert len(match.players) == 2
+        assert [participant.avatar_mode for participant in match.participants] == [
+            AvatarMode.WEBCAM,
+            AvatarMode.AVATAR,
+        ]
         assert match.state == MatchState.WAITING
         assert match.cursors == []
         assert match.score == {}
         assert match.created_at == NOW
+
+    def test_participants_are_detached_from_lobby(self, room: Room) -> None:
+        match = Match.create_from_room(room, now=NOW)
+
+        room.members[0].player.username = Username("changed")
+
+        assert match.participants[0].username == Username("alice")
 
     def test_rejects_non_waiting_room(self, room: Room) -> None:
         room.state = RoomState.RUNNING
@@ -122,7 +134,12 @@ class TestMatchLifecycle:
         )
         match = Match(
             room_code=room.code,
-            players=[Player(username=Username("solo"))],
+            participants=[
+                MatchParticipant(
+                    player=Player(username=Username("solo")),
+                    avatar_mode=AvatarMode.WEBCAM,
+                )
+            ],
             created_at=NOW,
         )
 
@@ -345,5 +362,9 @@ class TestGameState:
         assert state["remaining_sec"] == game_rules.match_duration
         assert set(state["score"]) == {
             str(player.id) for player in active_match.players
+        }
+        assert {player["avatar_mode"] for player in state["players"]} == {
+            AvatarMode.WEBCAM.value,
+            AvatarMode.AVATAR.value,
         }
         assert set(state["potato"]) == {"x", "y", "vx", "vy"}

@@ -171,6 +171,17 @@ class Room:
                     "required": self.max_players,
                 },
             )
+        not_ready = [
+            member.player.id.value for member in self.members if not member.ready
+        ]
+        if not_ready:
+            raise InvalidRoomStateError(
+                message="Cannot start match until all players are ready",
+                details={
+                    "room_code": str(self.code),
+                    "not_ready_player_ids": not_ready,
+                },
+            )
 
         match = Match.create_from_room(self, now=now)
         self.state = RoomState.RUNNING
@@ -185,9 +196,15 @@ class Room:
         self.current_match_id = None
 
     def remove_player(self, player: Player) -> None:
+        if not self.is_waiting:
+            raise InvalidRoomStateError(
+                message="Can remove a player only in WAITING state",
+                details={
+                    "room_code": str(self.code),
+                    "current_state": self.state.value,
+                },
+            )
         self.members = [p for p in self.members if p.player.id != player.id]
-        if self.is_running:
-            self.close()
 
     def __repr__(self) -> str:
         return (

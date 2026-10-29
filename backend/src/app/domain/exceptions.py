@@ -22,6 +22,12 @@ class InvalidUsernameError(DomainError):
     code = "USERNAME_INVALID"
 
 
+class InvalidRoomCodeError(DomainError):
+    """Room code is not a 4-character code from the unambiguous alphabet."""
+
+    code = "VALIDATION_ERROR"
+
+
 class UsernameTakenError(DomainError):
     """Username is already taken by another player."""
 

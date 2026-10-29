@@ -1,16 +1,18 @@
 import re
 import secrets
-import string
 from dataclasses import dataclass
 from typing import final
 
-_ROOM_CODE_PATTERN = re.compile(r"^[A-Z0-9]{4}$")
+from app.domain.exceptions import InvalidRoomCodeError
+
+_ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_ROOM_CODE_PATTERN = re.compile(r"^[A-HJ-NP-Z2-9]{4}$")
 
 
 @final
 @dataclass(frozen=True, slots=True)
 class RoomCode:
-    """Value object: room_code (4 symbols A-Z0-9)."""
+    """Value object: room_code (4 unambiguous symbols, contract §1.4)."""
 
     value: str
 
@@ -18,14 +20,16 @@ class RoomCode:
         normalized = self.value.strip().upper()
 
         if not _ROOM_CODE_PATTERN.match(normalized):
-            raise ValueError("RoomCode must be 4 uppercase alphanumeric chars")
+            raise InvalidRoomCodeError(
+                message="Room code must be 4 characters from A-Z and 2-9, excluding I and O",
+                details={"alphabet": "A-HJ-NP-Z2-9"},
+            )
 
         object.__setattr__(self, "value", normalized)
 
     @classmethod
     def generate(cls) -> "RoomCode":
-        alphabet = string.ascii_uppercase + string.digits
-        code = "".join(secrets.choice(alphabet) for _ in range(4))
+        code = "".join(secrets.choice(_ROOM_CODE_ALPHABET) for _ in range(4))
         return cls(code)
 
     def __str__(self) -> str:

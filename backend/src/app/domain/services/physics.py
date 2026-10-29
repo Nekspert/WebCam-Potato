@@ -191,7 +191,8 @@ def advance_potato(
             break
 
         normal_speed = _dot(v, normal)
-        v = _sub(v, _mul(normal, (1.0 + wall_restitution) * normal_speed))
+        restitution = 1.0 if cursor_velocity is not None else wall_restitution
+        v = _sub(v, _mul(normal, (1.0 + restitution) * normal_speed))
 
         if cursor_velocity is not None:
             push = max(0.0, _dot(cursor_velocity, normal))

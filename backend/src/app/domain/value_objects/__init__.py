@@ -2,6 +2,7 @@ from .arena import Arena
 from .basket import Basket
 from .geometry import Geometry
 from .match_id import MatchId
+from .match_participant import MatchParticipant
 from .player_id import PlayerId
 from .position import Position
 from .room_code import RoomCode
@@ -15,6 +16,7 @@ __all__ = [
     "Basket",
     "Geometry",
     "MatchId",
+    "MatchParticipant",
     "PlayerId",
     "Position",
     "RoomCode",

@@ -12,7 +12,15 @@ from ..enums import CursorInputResult, FinishReason, MatchState
 from ..events import GoalScored, MatchFinished, Respawn
 from ..exceptions import InvalidRoomStateError
 from ..services.physics import advance_potato
-from ..value_objects import Geometry, MatchId, PlayerId, Position, RoomCode, Velocity
+from ..value_objects import (
+    Geometry,
+    MatchId,
+    MatchParticipant,
+    PlayerId,
+    Position,
+    RoomCode,
+    Velocity,
+)
 from .cursor import Cursor
 from .player import Player
 from .potato import Potato
@@ -52,7 +60,7 @@ class Match:
 
     room_code: RoomCode
     match_id: MatchId = field(default_factory=MatchId.generate)
-    players: list[Player] = field(default_factory=list)
+    participants: list[MatchParticipant] = field(default_factory=list)
     state: MatchState = field(default_factory=lambda: MatchState.WAITING)
     rules: GameRulesConfig | None = None
     geometry: Geometry | None = None
@@ -102,7 +110,16 @@ class Match:
 
         return cls(
             room_code=room.code,
-            players=list(room.players),
+            participants=[
+                MatchParticipant(
+                    player=Player(
+                        id=member.player.id,
+                        username=member.player.username,
+                    ),
+                    avatar_mode=member.avatar_mode,
+                )
+                for member in room.members
+            ],
             state=MatchState.WAITING,
             created_at=_require_aware_utc(now),
         )
@@ -132,8 +149,14 @@ class Match:
         return self.respawn_remaining_sec > 0.0
 
     @property
+    def players(self) -> list[Player]:
+        """Players in match order; avatar modes live in ``participants``."""
+
+        return [participant.player for participant in self.participants]
+
+    @property
     def player_ids(self) -> list[PlayerId]:
-        return [player.id for player in self.players]
+        return [participant.player_id for participant in self.participants]
 
     @property
     def remaining_sec(self) -> float:
@@ -165,10 +188,10 @@ class Match:
                 message=f"Can start match only from {MatchState.WAITING.name} state",
                 details={"current_state": self.state.value},
             )
-        if len(self.players) < rules.max_players:
+        if len(self.participants) < rules.max_players:
             raise InvalidRoomStateError(
                 message=f"Cannot start match: need {rules.max_players} players",
-                details={"player_count": len(self.players)},
+                details={"player_count": len(self.participants)},
             )
 
         started_at = _require_aware_utc(now)
@@ -391,6 +414,10 @@ class Match:
     def to_game_state(self) -> dict:
         """Serialize the current tick for the ``game_state`` event (``§2.6``)."""
 
+        avatar_modes = {
+            participant.player_id: participant.avatar_mode.value
+            for participant in self.participants
+        }
         return {
             "seq": self.seq,
             "t": round(self.elapsed_sec, 3),
@@ -399,6 +426,7 @@ class Match:
                     "player_id": str(cursor.player_id),
                     "x": cursor.position.x,
                     "y": cursor.position.y,
+                    "avatar_mode": avatar_modes[cursor.player_id],
                 }
                 for cursor in self.cursors
             ],
@@ -493,6 +521,6 @@ class Match:
             f"Match(id={self.match_id!r}, "
             f"room={self.room_code!r}, "
             f"state={self.state.value!r}, "
-            f"players={len(self.players)}, "
+            f"participants={len(self.participants)}, "
             f"score={ {str(k): v for k, v in self.score.items()} })"
         )
