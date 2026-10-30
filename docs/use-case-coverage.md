@@ -14,27 +14,27 @@
 
 ## 1. Use case → источники
 
-| Use case | Триггер | FR/NFR | Контракт | KC | Статус |
-|---|---|---|---|---|---|
-| `CreateGuestPlayerUseCase` | `POST /api/v1/auth/guest` | FR-01 | §1.2 | KC-A1…A3 | реализован, тесты есть; лимит по IP |
-| `GetCurrentPlayerUseCase` | `GET /api/v1/players/me` | — (нужен §1.3) | §1.3 | — | реализован, тесты есть |
-| `CreateRoomUseCase` | `POST /api/v1/rooms` | FR-02 | §1.4 | KC-R1, KC-R2 | реализован, тесты есть |
-| `GetRoomUseCase` | `GET /api/v1/rooms/{code}` | FR-02 | §1.5 | KC-R3 | реализован, тесты есть; TTL на read-path, лимит по IP, optional auth |
-| `DeleteRoomUseCase` | `DELETE /api/v1/rooms/{code}` | FR-02 | §1.6 | KC-R4 | план |
-| `GetLeaderboardUseCase` | `GET /api/v1/leaderboard` | FR-12 | §1.7 | KC-L1, KC-L2 | план |
-| `GetRtcConfigUseCase` | `GET /api/v1/rtc/config` | FR-14 | §1.8 | KC-W3 | план |
-| `JoinRoomUseCase` | `join_room` | FR-02, FR-15 | §2.3, §2.4 | KC-J1, KC-J2, KC-R5, KC-R7, KC-W2 | план |
-| `SetReadyUseCase` | `ready` / `unready` | FR-03, FR-20 | §2.3, §2.4 | KC-S1, KC-S2 | план |
-| `LeaveRoomUseCase` | `leave_room` | FR-13 | §2.3, §2.4 | KC-D2 | план |
-| `ProcessCursorMoveUseCase` | `cursor_move` | FR-18 (фронт — FR-05) | §2.3, §0.6 | KC-M1…M4 | план |
-| `RelayWebRtcSignalUseCase` | `webrtc_*` / `ice_candidate` | FR-06, FR-14 | §2.3, §2.4 | KC-W4 | план |
-| `HandleHeartbeatUseCase` | `ping` | — (нужен R-09/KC-D1) | §2.3 | KC-D1 | план |
-| `StartMatchUseCase` | 2× `ready` / дедлайн автостарта | FR-03, FR-04, FR-20 | §2.5 | KC-S1, KC-S3, KC-G1 | план |
-| `RunMatchLoopUseCase` | тик 60 Гц | FR-06…FR-09, NFR-01 | §2.6 | KC-SC1…SC4, KC-SYNC1, KC-SYNC2 | план |
-| `FinishMatchUseCase` | истёк таймер / forfeit / abort | FR-10, FR-11 | §2.7 | KC-SC3, KC-D1, KC-D4 | план |
-| `ExpireIdleRoomsUseCase` | TTL `waiting`-комнаты (фоновый) | — (нужен §1.4/KC-R6) | §1.4 | KC-R6 | план |
-| `HandleDisconnectUseCase` | WS-close / idle-timeout | FR-13 | §2.4 | KC-D1, KC-D4 | план |
-| `HandleReconnectUseCase` | reconnect в окне grace | FR-19 | §2.4 | KC-D3, KC-SYNC1 | план |
+| Use case                   | Триггер                         | FR/NFR                | Контракт   | KC                                | Статус                                                                                               |
+|----------------------------|---------------------------------|-----------------------|------------|-----------------------------------|------------------------------------------------------------------------------------------------------|
+| `CreateGuestPlayerUseCase` | `POST /api/v1/auth/guest`       | FR-01                 | §1.2       | KC-A1…A3                          | реализован, тесты есть; лимит по IP                                                                  |
+| `GetCurrentPlayerUseCase`  | `GET /api/v1/players/me`        | — (нужен §1.3)        | §1.3       | —                                 | реализован, тесты есть                                                                               |
+| `CreateRoomUseCase`        | `POST /api/v1/rooms`            | FR-02                 | §1.4       | KC-R1, KC-R2                      | реализован, тесты есть                                                                               |
+| `GetRoomUseCase`           | `GET /api/v1/rooms/{code}`      | FR-02                 | §1.5       | KC-R3                             | реализован, тесты есть; TTL на read-path, лимит по IP, optional auth                                 |
+| `DeleteRoomUseCase`        | `DELETE /api/v1/rooms/{code}`   | FR-02                 | §1.6       | KC-R4                             | WIP: command/use case есть; проверка игрока, abort running, `realtime_gateway` и тесты не подключены |
+| `GetLeaderboardUseCase`    | `GET /api/v1/leaderboard`       | FR-12                 | §1.7       | KC-L1, KC-L2                      | план                                                                                                 |
+| `GetRtcConfigUseCase`      | `GET /api/v1/rtc/config`        | FR-14                 | §1.8       | KC-W3                             | план                                                                                                 |
+| `JoinRoomUseCase`          | `join_room`                     | FR-02, FR-15          | §2.3, §2.4 | KC-J1, KC-J2, KC-R5, KC-R7, KC-W2 | план                                                                                                 |
+| `SetReadyUseCase`          | `ready` / `unready`             | FR-03, FR-20          | §2.3, §2.4 | KC-S1, KC-S2                      | план                                                                                                 |
+| `LeaveRoomUseCase`         | `leave_room`                    | FR-13                 | §2.3, §2.4 | KC-D2                             | план                                                                                                 |
+| `ProcessCursorMoveUseCase` | `cursor_move`                   | FR-18 (фронт — FR-05) | §2.3, §0.6 | KC-M1…M4                          | план                                                                                                 |
+| `RelayWebRtcSignalUseCase` | `webrtc_*` / `ice_candidate`    | FR-06, FR-14          | §2.3, §2.4 | KC-W4                             | план                                                                                                 |
+| `HandleHeartbeatUseCase`   | `ping`                          | — (нужен R-09/KC-D1)  | §2.3       | KC-D1                             | план                                                                                                 |
+| `StartMatchUseCase`        | 2× `ready` / дедлайн автостарта | FR-03, FR-04, FR-20   | §2.5       | KC-S1, KC-S3, KC-G1               | план                                                                                                 |
+| `RunMatchLoopUseCase`      | тик 60 Гц                       | FR-06…FR-09, NFR-01   | §2.6       | KC-SC1…SC4, KC-SYNC1, KC-SYNC2    | план                                                                                                 |
+| `FinishMatchUseCase`       | истёк таймер / forfeit / abort  | FR-10, FR-11          | §2.7       | KC-SC3, KC-D1, KC-D4              | план                                                                                                 |
+| `ExpireIdleRoomsUseCase`   | TTL `waiting`-комнаты (фоновый) | — (нужен §1.4/KC-R6)  | §1.4       | KC-R6                             | план                                                                                                 |
+| `HandleDisconnectUseCase`  | WS-close / idle-timeout         | FR-13                 | §2.4       | KC-D1, KC-D4                      | план                                                                                                 |
+| `HandleReconnectUseCase`   | reconnect в окне grace          | FR-19                 | §2.4       | KC-D3, KC-SYNC1                   | план                                                                                                 |
 
 **Статус** — на момент коммита docs: `реализован` — код и тесты есть; `WIP` — файл есть, поведение неполное; `план` — кода нет. `план` не означает «нет требования»: это очередь реализации, а не вычеркнутая функциональность.
 
@@ -141,45 +141,170 @@
 
 ## 5. Порты по use case
 
-| Use case | Порты (методы) | Статус |
-|---|---|---|
-| `CreateGuestPlayerUseCase` | `player_repository.find_by_username/create`, `token_service.issue`, `rate_limiter.check` (IP) | реализован, тесты есть |
-| `GetCurrentPlayerUseCase` | `player_repository.find_by_id`, `room_repository.find_active_by_player` | реализован, тесты есть |
-| `CreateRoomUseCase` | `room_repository.find_by_code/find_active_by_player/create`, `player_repository.find_by_id`, `code_generator.next_code`, `clock.now`, `rate_limiter.check` | реализован, тесты есть |
-| `GetRoomUseCase` | `room_repository.find_by_code`, `clock.now` (TTL), `rate_limiter.check` (IP) | реализован, тесты есть |
-| `DeleteRoomUseCase` | `room_repository.find_by_code/delete`, `realtime_gateway.close_room`, `clock.now` (+ `FinishMatchUseCase` при `running`) | план |
-| `GetLeaderboardUseCase` | `leaderboard_repository.top(limit)` | план |
-| `GetRtcConfigUseCase` | `clock.now` (TTL TURN-credentials) + `TURNConfig` (`core/config.py`) | план |
-| `JoinRoomUseCase` | `room_repository.find_by_code/find_active_by_player/save`, `player_repository.find_by_id`, `rate_limiter.check`, `realtime_gateway.broadcast/close`, `clock.now` | план; нужен атомарный `save` |
-| `SetReadyUseCase` | `room_repository.find_by_code/save`, `realtime_gateway.broadcast`, `clock.now` (+ `StartMatchUseCase`) | план |
-| `LeaveRoomUseCase` | `room_repository.find_by_code/save/delete`, `realtime_gateway.broadcast`, `clock.now` (+ `FinishMatchUseCase`) | план |
-| `ProcessCursorMoveUseCase` | `match_store.get`, `rate_limiter.check`, `clock.now` (+ домен `Match`; `room_repository` — только для membership, если `match_store` этого не даёт) | план |
-| `RelayWebRtcSignalUseCase` | `room_repository.find_by_code` (membership), `realtime_gateway.send_to` | план |
-| `HandleHeartbeatUseCase` | `connection_registry.touch/find_idle`, `clock.now` | план; вместо пары `room_repository`+`clock` нужен last-seen |
-| `StartMatchUseCase` | `room_repository.find_by_code/save`, `match_store.put`, `realtime_gateway.broadcast`, `clock.now` (+ `RunMatchLoopUseCase`) | план |
-| `RunMatchLoopUseCase` | `match_store.get/list`, `clock.now`, `realtime_gateway.broadcast` (+ `FinishMatchUseCase`) | план |
-| `FinishMatchUseCase` | `match_store.get/remove`, `match_repository.save`, `player_repository.update_stats`, `realtime_gateway.broadcast`, `clock.now` | план; домен уже принимает `now` снаружи |
-| `ExpireIdleRoomsUseCase` | `room_repository.find_expired(now)/delete`, `realtime_gateway.close_room`, `clock.now` | план; нужен `room_sweep_interval` |
-| `HandleDisconnectUseCase` | `connection_registry.remove`, `room_repository.find_by_code/save`, `realtime_gateway.broadcast`, `clock.now` (+ `FinishMatchUseCase`) | план |
-| `HandleReconnectUseCase` | `connection_registry.add`, `room_repository.find_by_code`, `match_store.get`, `realtime_gateway.send_to`, `clock.now` | план |
+| Use case                   | Порты (методы)                                                                                                                                                                                              | Статус                                                                                    |
+|----------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------|
+| `CreateGuestPlayerUseCase` | `player_repository.find_by_username/create`, `token_service.issue`, `rate_limiter.check` (IP)                                                                                                               | реализован, тесты есть                                                                    |
+| `GetCurrentPlayerUseCase`  | `player_repository.find_by_id`, `room_repository.find_active_by_player`                                                                                                                                     | реализован, тесты есть                                                                    |
+| `CreateRoomUseCase`        | `room_repository.find_by_code/find_active_by_player/create`, `player_repository.find_by_id`, `code_generator.next_code`, `clock.now`, `rate_limiter.check`                                                  | реализован, тесты есть                                                                    |
+| `GetRoomUseCase`           | `room_repository.find_by_code`, `clock.now` (TTL), `rate_limiter.check` (IP)                                                                                                                                | реализован, тесты есть                                                                    |
+| `DeleteRoomUseCase`        | `player_repository.find_by_id`, `room_repository.find_by_code/delete`, `clock.now` (TTL только для `waiting`), `realtime_gateway.close_room`; `FinishMatchUseCase` только при `running`, строго до `delete` | WIP: command/use case есть; проверка игрока, abort running, gateway и тесты не подключены |
+| `GetLeaderboardUseCase`    | `leaderboard_repository.top(limit)`                                                                                                                                                                         | план                                                                                      |
+| `GetRtcConfigUseCase`      | `clock.now` (TTL TURN-credentials) + `TURNConfig` (`core/config.py`)                                                                                                                                        | план                                                                                      |
+| `JoinRoomUseCase`          | `room_repository.find_by_code/find_active_by_player/save`, `player_repository.find_by_id`, `rate_limiter.check`, `realtime_gateway.broadcast/close`, `clock.now`                                            | план; нужен атомарный `save`                                                              |
+| `SetReadyUseCase`          | `room_repository.find_by_code/save`, `realtime_gateway.broadcast`, `clock.now` (+ `StartMatchUseCase`)                                                                                                      | план                                                                                      |
+| `LeaveRoomUseCase`         | `room_repository.find_by_code/save/delete`, `realtime_gateway.broadcast`, `clock.now` (+ `FinishMatchUseCase`)                                                                                              | план                                                                                      |
+| `ProcessCursorMoveUseCase` | `match_store.get`, `rate_limiter.check`, `clock.now` (+ домен `Match`; `room_repository` — только для membership, если `match_store` этого не даёт)                                                         | план                                                                                      |
+| `RelayWebRtcSignalUseCase` | `room_repository.find_by_code` (membership), `realtime_gateway.send_to`                                                                                                                                     | план                                                                                      |
+| `HandleHeartbeatUseCase`   | `connection_registry.touch/find_idle`, `clock.now`                                                                                                                                                          | план; вместо пары `room_repository`+`clock` нужен last-seen                               |
+| `StartMatchUseCase`        | `room_repository.find_by_code/save`, `match_store.put`, `realtime_gateway.broadcast`, `clock.now` (+ `RunMatchLoopUseCase`)                                                                                 | план                                                                                      |
+| `RunMatchLoopUseCase`      | `match_store.get/list`, `clock.now`, `realtime_gateway.broadcast` (+ `FinishMatchUseCase`)                                                                                                                  | план                                                                                      |
+| `FinishMatchUseCase`       | `match_store.get/remove`, `match_repository.save`, `player_repository.update_stats`, `realtime_gateway.broadcast`, `clock.now`                                                                              | план; домен уже принимает `now` снаружи                                                   |
+| `ExpireIdleRoomsUseCase`   | `room_repository.find_expired(now)/delete`, `realtime_gateway.close_room`, `clock.now`                                                                                                                      | план; нужен `room_sweep_interval`                                                         |
+| `HandleDisconnectUseCase`  | `connection_registry.remove`, `room_repository.find_by_code/save`, `realtime_gateway.broadcast`, `clock.now` (+ `FinishMatchUseCase`)                                                                       | план                                                                                      |
+| `HandleReconnectUseCase`   | `connection_registry.add`, `room_repository.find_by_code`, `match_store.get`, `realtime_gateway.send_to`, `clock.now`                                                                                       | план                                                                                      |
 
 ### 5.1 Каталог портов и статус
 
 Все порты живут **только** в `backend/src/app/application/ports/`; domain не импортирует application, application не импортирует infrastructure/presentation.
 
-| Порт | Файл | Методы | Кто использует | Статус |
-|---|---|---|---|---|
-| `player_repository` | `player_repository.py` | `find_by_username`, `find_by_id`, `create`, `update_stats` | `CreateGuestPlayer`, `GetCurrentPlayer`, `CreateRoom`, `JoinRoom`, `FinishMatch` | реализован |
-| `room_repository` | `room_repository.py` | `find_by_code`, `find_active_by_player`, `create`, `delete` | `CreateRoom`, `GetRoom`, `DeleteRoom`, `JoinRoom`, `SetReady`, `LeaveRoom`, `ExpireIdleRooms` | **неполный**: нет `save(room)` и `find_expired(now)`; `RoomRecord` — frozen read model, для записи нужен агрегат `Room` |
-| `rate_limiter` | `rate_limiter.py` | `check(key, limit, window_sec) -> bool` | `CreateGuestPlayer`, `CreateRoom`, `GetRoom`, `JoinRoom`, `ProcessCursorMove` | реализован; `bool` не даёт точный `retry_after_sec` |
-| `clock` | `clock.py` | `now()` | `CreateRoom`, `GetRoom`, `JoinRoom`, `StartMatch`, `RunMatchLoop`, `FinishMatch`, `ExpireIdleRooms`, `Heartbeat`, `Disconnect`, `Reconnect` | реализован |
-| `code_generator` | `code_generator.py` | `next_code()` | `CreateRoom` | реализован |
-| `token_service` | `token_service.py` | `issue`, `decode` | `CreateGuestPlayer`, presentation | реализован |
-| `leaderboard_repository` | — | `top(limit)` | `GetLeaderboard` | план; файла нет |
-| `match_repository` | — | `save(match)` | `FinishMatch` | план; файла нет |
-| `match_store` | — | `put`, `get`, `remove`, `list` | `StartMatch`, `RunMatchLoop`, `ProcessCursorMove`, `FinishMatch`, `HandleReconnect` | план; файла нет |
-| `realtime_gateway` | — | `send_to`, `broadcast`, `close`, `close_room` | `DeleteRoom`, `JoinRoom`, `SetReady`, `LeaveRoom`, `RelayWebRtc`, `StartMatch`, `RunMatchLoop`, `FinishMatch`, `ExpireIdleRooms`, `Disconnect`, `Reconnect` | план; файла нет |
-| `connection_registry` | — | `add`, `touch`, `remove`, `find_idle(now)` | `Heartbeat`, `Disconnect`, `Reconnect` | план; файла нет |
+**Общие правила контрактов.**
+
+1. «Не найдено» — штатный результат (`None`), а не исключение: use case сам решает, это 401, 403 или 404.
+2. Бизнес-конфликт — типизированная `ApplicationError`/`DomainError`; адаптер переводит в неё нарушение ограничения хранилища. HTTP/WS-коды знает только presentation.
+3. Технический сбой (нет PostgreSQL/Redis, таймаут) не маскируется под бизнес-ошибку: он логируется и всплывает как 500/503. Иначе клиент получит ложный 404/409 и не сможет отличить «комнаты нет» от «база упала».
+4. Read-модели (`PlayerRecord`, `RoomRecord`, `LeaderboardEntry`, …) — frozen; запись принимает агрегат или идентификатор, а не read-модель.
+5. I/O-методы `async`; чистые методы (`Clock.now`, `CodeGenerator.next_code`, `TokenService`) — `sync`.
+
+**Сводка.**
+
+| Порт                     | Файл                   | Назначение                            | Кто использует                                                                                                                                              | Статус                                               |
+|--------------------------|------------------------|---------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------|
+| `clock`                  | `clock.py`             | единое время для application/domain   | `CreateRoom`, `GetRoom`, `JoinRoom`, `StartMatch`, `RunMatchLoop`, `FinishMatch`, `ExpireIdleRooms`, `Heartbeat`, `Disconnect`, `Reconnect`                 | реализован                                           |
+| `code_generator`         | `code_generator.py`    | генерация `room_code`                 | `CreateRoom`                                                                                                                                                | реализован                                           |
+| `player_repository`      | `player_repository.py` | игроки и статистика                   | `CreateGuestPlayer`, `GetCurrentPlayer`, `CreateRoom`, `JoinRoom`, `FinishMatch`                                                                            | реализован                                           |
+| `room_repository`        | `room_repository.py`   | комнаты                               | `CreateRoom`, `GetRoom`, `DeleteRoom`, `JoinRoom`, `SetReady`, `LeaveRoom`, `ExpireIdleRooms`                                                               | **неполный**: нет `save(room)` и `find_expired(now)` |
+| `rate_limiter`           | `rate_limiter.py`      | лимиты запросов                       | `CreateGuestPlayer`, `CreateRoom`, `GetRoom`, `JoinRoom`, `ProcessCursorMove`                                                                               | реализован; `bool` не даёт точный `retry_after_sec`  |
+| `token_service`          | `token_service.py`     | выпуск и проверка JWT                 | `CreateGuestPlayer`, presentation                                                                                                                           | реализован                                           |
+| `leaderboard_repository` | —                      | TOP-100 игроков                       | `GetLeaderboard`                                                                                                                                            | план; файла нет                                      |
+| `match_repository`       | —                      | сохранение завершённых матчей         | `FinishMatch`                                                                                                                                               | план; файла нет                                      |
+| `match_store`            | —                      | реестр живых матчей                   | `StartMatch`, `RunMatchLoop`, `ProcessCursorMove`, `FinishMatch`, `HandleReconnect`                                                                         | план; файла нет                                      |
+| `realtime_gateway`       | —                      | исходящие WS-кадры и закрытие сокетов | `DeleteRoom`, `JoinRoom`, `SetReady`, `LeaveRoom`, `RelayWebRtc`, `StartMatch`, `RunMatchLoop`, `FinishMatch`, `ExpireIdleRooms`, `Disconnect`, `Reconnect` | план; файла нет; дизайн — §5.3                       |
+| `connection_registry`    | —                      | живые соединения и `last_seen`        | `Heartbeat`, `Disconnect`, `Reconnect`; адаптер gateway                                                                                                     | план; файла нет                                      |
+
+#### `Clock`
+
+Единственный источник времени. Домен не вызывает `datetime.now`: иначе тесты зависят от системных часов, а `Match` не может принять `now` снаружи.
+
+| Метод   | Возвращает                 | Ошибки                                |
+|---------|----------------------------|---------------------------------------|
+| `now()` | `datetime` — **aware UTC** | нет; адаптер обязан вернуть aware UTC |
+
+#### `CodeGenerator`
+
+Генерирует код комнаты из однозначного алфавита. Коллизия — не ошибка генератора: `CreateRoomUseCase` повторяет генерацию, пока `find_by_code` не вернёт `None`, а окончательную уникальность обеспечивает `RoomRepository.create`.
+
+| Метод         | Возвращает | Ошибки |
+|---------------|------------|--------|
+| `next_code()` | `RoomCode` | нет    |
+
+#### `PlayerRepository`
+
+| Метод                                                  | Возвращает                                               | Ошибки                                                                        |
+|--------------------------------------------------------|----------------------------------------------------------|-------------------------------------------------------------------------------|
+| `find_by_username(username)`                           | `PlayerRecord \| None`                                   | нет                                                                           |
+| `find_by_id(player_id)`                                | `PlayerRecord \| None`                                   | нет                                                                           |
+| `create(player)`                                       | `PlayerRecord` — с серверными `player_id` и `created_at` | `UsernameTakenError` (409) при нарушении уникальности; технические            |
+| `update_stats(player_id, *, wins_delta, losses_delta)` | `None`                                                   | нет бизнес-ошибок; отсутствие игрока — нарушение инварианта, а не штатный 404 |
+
+`matches_played` не обновляется: это производное `COUNT(match_players)`, включая ничьи (`wins + losses` без ничьих не совпадает). `update_stats` меняет только `wins`/`losses`; для ничьей вызывается с `0/0`, для `aborted` — не вызывается вовсе.
+
+Гонка двух guest-запросов с одним ником: `find_by_username` + `create` неатомарны. Адаптер переводит нарушение уникальности в `UsernameTakenError`, а `CreateGuestPlayer` перечитывает игрока (либо порт получает `find_or_create_by_username`); иначе появятся два игрока с одним ником.
+
+#### `RoomRepository`
+
+| Метод                              | Возвращает                                           | Ошибки                                                            |
+|------------------------------------|------------------------------------------------------|-------------------------------------------------------------------|
+| `find_by_code(code)`               | `RoomRecord \| None`                                 | нет                                                               |
+| `find_active_by_player(player_id)` | `RoomRecord \| None`; активная = `waiting`/`running` | нет                                                               |
+| `create(room)`                     | `RoomRecord`                                         | `RoomCodeConflictError`, `ActiveRoomConflictError`; технические   |
+| `delete(code)`                     | `None`                                               | нет; метод должен быть идемпотентным                              |
+| `save(room)` — план                | `RoomRecord`                                         | `RoomNotFoundError`; конфликт optimistic lock — retry/техническая |
+| `find_expired(now)` — план         | `list[RoomRecord]`                                   | нет                                                               |
+
+- `create` атомарен: уникальность активного кода и «одна активная комната на игрока» обеспечивает хранилище, а не предварительные чтения use case.
+- `save` принимает агрегат `Room`, потому что `RoomRecord` — frozen read model. Нужен Join/Ready/Leave.
+- Для одновременного join двух игроков в комнату на 2 места нужен optimistic lock (`version`) или атомарный `add_player_atomic`; иначе оба проходят проверку `2/2` и в комнате оказывается трое.
+- `delete` сейчас возвращает `None`. Для строгого 404 при конкурентном DELETE нужен `bool` или атомарное удаление с `RoomNotFoundError`; последовательный повтор и так даёт 404 через `find_by_code`.
+- `find_expired(now)` ищет только `waiting` с `expires_at <= now`; `running` по TTL не sweep-ится (KC-R6).
+
+#### `RateLimiter`
+
+| Метод                              | Возвращает                                            | Ошибки                                                       |
+|------------------------------------|-------------------------------------------------------|--------------------------------------------------------------|
+| `check(key, *, limit, window_sec)` | `bool`: `True` — пропустить, `False` — лимит исчерпан | нет бизнес-ошибок; сбой Redis — техническая ошибка (500/503) |
+
+`TooManyRequestsError` поднимает use case, а не порт: порт не знает, какой HTTP-код и `Retry-After` нужны. Ключ всегда включает действие и идентичность (`guest:{ip}`, `rooms:{player_id}`, `room_lookup:{ip}`, `join_room:{player_id}`, `cursor:{player_id}:{match_id}`), иначе лимит одного игрока расходуется другим. Текущий `bool` не даёт точное оставшееся окно; контракт использует консервативный `window_sec`. При развитии порта — `consume` → `RateLimitResult(allowed, remaining, retry_after_sec)`.
+
+#### `TokenService`
+
+| Метод                           | Возвращает                              | Ошибки                                                           |
+|---------------------------------|-----------------------------------------|------------------------------------------------------------------|
+| `issue(*, player_id, username)` | `str` — подписанный JWT                 | `SigningKeysMissingError` (нет/нечитаемы RS256-ключи)            |
+| `decode(token)`                 | `TokenClaims` — target; сейчас `object` | `TokenError` (подпись, `exp`, `iss`, `aud`, обязательные claims) |
+
+`TokenClaims` должен содержать хотя бы `player_id: PlayerId`, `username: Username`, `expires_at: datetime`; `object` заставляет application делать `dict`-касты и теряет типы. `TokenError` presentation маппит в `UNAUTHENTICATED` 401/4401, `SigningKeysMissingError` — в 500 (в `DEBUG`) или падение старта (в prod).
+
+#### `LeaderboardRepository`
+
+| Метод           | Возвращает                                                   | Ошибки                         |
+|-----------------|--------------------------------------------------------------|--------------------------------|
+| `top(*, limit)` | `LeaderboardPage(items: list[LeaderboardEntry], total: int)` | нет бизнес-ошибок; технические |
+
+`LeaderboardEntry`: `player_id`, `username`, `wins`, `losses`. Сортировка: `wins DESC`, затем `losses ASC`, затем `created_at ASC` — детерминированный порядок при равенстве побед (KC-L1). `limit` ограничивает use case (≤100), `total` — общее число игроков для ответа §1.7. Отдельный `count()` не нужен: два запроса дадут несогласованный снапшот.
+
+#### `MatchRepository`
+
+| Метод         | Возвращает | Ошибки                         |
+|---------------|------------|--------------------------------|
+| `save(match)` | `None`     | нет бизнес-ошибок; технические |
+
+Precondition: `match.is_ended` (`timer`/`forfeit`, включая ничью). `aborted` не сохраняется — это решает `FinishMatchUseCase`, а не адаптер. `save` должен быть идемпотентным upsert по `match_id`: повтор после сбоя не должен создавать дубль. `finish_reason` в БД — только `timer`/`forfeit`; `aborted` туда не попадает.
+
+`save(match)` и `player_repository.update_stats(...)` — два вызова. Для атомарности нужен `unit_of_work` или единый адаптерный метод «сохранить матч и статистику в одной транзакции»; иначе сбой между ними даст матч без статистики или двойной инкремент при повторе. Это открытый вопрос MVP, а не деталь реализации.
+
+#### `MatchStore`
+
+| Метод               | Возвращает                                                         | Ошибки |
+|---------------------|--------------------------------------------------------------------|--------|
+| `put(match)`        | `bool`: `True` — сохранён, `False` — в комнате уже есть живой матч | нет    |
+| `get(room_code)`    | `Match \| None`                                                    | нет    |
+| `list()`            | `list[Match]` — снапшот для тика                                   | нет    |
+| `remove(room_code)` | `Match \| None` — атомарный `pop`                                  | нет    |
+
+Живой матч (60 Гц, курсоры, счёт) хранится здесь, а не в PostgreSQL. `get` отдаёт живой mutable-агрегат: писать в него может только один game loop; иначе два тика/два процесса испортят состояние. `remove` обязан быть атомарным, чтобы `FinishMatch` и таймер не финализировали матч дважды. `put` при существующем матче возвращает `False`, а `StartMatchUseCase` поднимает `InvalidRoomStateError` (409): молчаливая замена потеряла бы идущий матч.
+
+#### `RealtimeGateway`
+
+| Метод                                    | Возвращает | Ошибки                           |
+|------------------------------------------|------------|----------------------------------|
+| `send_to(room_code, player_id, event)`   | `None`     | нет; нет соединения — no-op      |
+| `broadcast(room_code, event)`            | `None`     | нет; мёртвые сокеты пропускаются |
+| `close(room_code, player_id, *, reason)` | `None`     | нет; повторный вызов — no-op     |
+| `close_room(room_code, *, reason)`       | `None`     | нет; идемпотентно                |
+
+Это выходной порт, а не менеджер соединений: `RealtimeEvent` — application-DTO, `CloseReason`/`RoomCloseReason` — application-enums, числовые WS-коды и маппинг исключений остаются в presentation. Полные инварианты, порядок «кадр → close» и граница с `connection_registry` — §5.3.
+
+#### `ConnectionRegistry`
+
+| Метод                                           | Возвращает                                                                | Ошибки           |
+|-------------------------------------------------|---------------------------------------------------------------------------|------------------|
+| `add(room_code, player_id, connection, *, now)` | `ConnectionHandle \| None` — вытесненное старое соединение, если оно было | нет              |
+| `touch(room_code, player_id, *, now)`           | `bool`: `True` — соединение известно, `False` — уже удалено               | нет              |
+| `remove(room_code, player_id)`                  | `ConnectionHandle \| None`                                                | нет              |
+| `find_idle(*, now, timeout_sec)`                | `list[ConnectionRef]`                                                     | нет              |
+| `list_room(room_code)`                          | `list[ConnectionRef]`                                                     | нет; технические |
+
+`ConnectionHandle`/`ConnectionRef` — непрозрачные для application типы: `ConnectionRef` содержит `room_code`, `player_id` и handle, конкретный `WebSocket` знает только адаптер. `add` возвращает вытесненное соединение, чтобы presentation закрыл старый сокет, а не держал два на одного игрока. `last_seen` обновляется на **любой** входящий кадр, а не только на `ping`. Реестр не отправляет кадры и не закрывает сокеты: это делает `realtime_gateway`; `find_idle` лишь возвращает кандидатов, а `HandleHeartbeatUseCase` решает, кого закрывать с `CloseReason.IDLE` (`4001`).
 
 **Неочевидные связи портов:**
 
@@ -189,38 +314,76 @@
 - **`player_repository` нужен `CreateRoomUseCase` для проверки личности.** `POST /rooms` (§1.4) не принимает `player_id` в теле: идентичность приходит из JWT, а `find_by_id` подтверждает, что игрок существует (иначе `UNAUTHENTICATED` 401) и даёт `username` для первого участника. Без этой проверки можно создать комнату для несуществующего `player_id`; это не «лишняя» зависимость.
 - **`CreateRoomUseCase` не принимает `avatar_mode`.** §1.4 принимает пустое тело `{}`; host до `join_room` создаётся с нейтральным `avatar_mode=webcam`. Выбор `webcam`/`avatar` приходит в `join_room` (§2.3, FR-15, KC-W2), поэтому `RoomPlayerRecord` его хранит, а `RoomPlayerResult` (§1.4) — нет.
 - **`expires_at` считает use case, а не репозиторий.** `room_existing_timeout` — правило игры (`GameRulesConfig`, §3 `game-rules.md`), а `Clock` — порт. `CreateRoomUseCase` создаёт `Room` с `ttl = room_existing_timeout`, домен вычисляет `expires_at = created_at + ttl`, репозиторий только сохраняет и возвращает его в `RoomRecord`. TTL действует на `waiting`; `0` — мгновенное истечение (только тесты). Read-path (`GetRoom`, `JoinRoom`) обязан проверять TTL по `clock`, иначе до sweep можно войти в истёкшую комнату.
-- **`matches_played` ≠ `wins + losses`.** Это производное число **сохранённых** матчей игрока; ничья сохраняется (`winner_id = null`) и входит в `matches_played`, но не меняет `wins`/`losses`, а `aborted` не сохраняется вовсе. `player_repository` обязан отдавать его вместе со счётчиками (в read model `PlayerRecord`); вычисление суммой в use case теряет ничьи. `update_stats(player_id, wins_delta, losses_delta)` меняет только счётчики; `matches_played` считается по `match_players`.
+- **`matches_played` ≠ `wins + losses`.** Это производное число **сохранённых** матчей игрока; ничья сохраняется (`winner_id = null`) и входит в `matches_played`, но не меняет `wins`/`losses`, а `aborted` не сохраняется вовсе. `player_repository` обязан отдавать его вместе со счётчиками (в read model `PlayerRecord`); вычисление суммой в use case теряет ничьи. `update_stats(player_id, *, wins_delta, losses_delta)` меняет только счётчики; `matches_played` считается по `match_players`.
 - **`GetRoomUseCase` использует `clock` и optional auth.** `GetRoomQuery.player_id` опционален: §1.5 разрешает анонимный просмотр. `expires_at` проверяется на read-path через `clock.now()`, чтобы истёкшая комната не отдавалась как живая между sweep-ами.
 - **`JoinRoomUseCase` использует `rate_limiter`.** `architecture.md` Этап 24 и контракт §0.6 задают лимит `join_room` и ключ `GAME_JOIN_ROOM_PER_MINUTE`.
 - **`HandleHeartbeatUseCase` использует `connection_registry`.** `room_repository` + `clock` не отвечают на вопрос «какое соединение молчит»; нужен last-seen на connection, а не на комнату.
 - **`ExpireIdleRoomsUseCase` использует `find_expired` и sweep-интервал.** `room_repository.find_expired(now)` находит истёкшие комнаты; `room_sweep_interval` (30 с) задаёт период фонового прохода — это триггер владельца KC-R6.
 - **`FinishMatchUseCase` использует `clock`.** `Match._finalize` принимает `now` снаружи (вызовы `finish_by_timer`/`forfeit`/`abort`); домен не берёт `datetime.now`, иначе результат зависит от часов адаптера и не тестируется.
+- **`DeleteRoomUseCase` проверяет личность и не дублирует `FinishMatchUseCase`.** `player_repository.find_by_id` нужен потому, что JWT подтверждает подпись, но не существование игрока: неизвестный `sub` — `UNAUTHENTICATED` 401, а не удаление от имени призрака. `expires_at` проверяется только у `waiting`: `running`-матч по TTL не истекает (KC-R6, §1.6), и проверка «для всех» превратила бы удаление живого матча в 404. `finished` → `ROOM_NOT_FOUND` 404 (§1.6). Для `running` вызывается `FinishMatchUseCase` с `aborted` **до** `room_repository.delete`: только он владеет `Match.abort()`, удалением из `match_store`, кадром `match_finished` и правилом «aborted не сохраняется и статистику не меняет» (FR-10/FR-11, §11). Для `waiting` матча нет, поэтому finish не вызывается. `realtime_gateway.close_room` — последним эффектом, после удаления, иначе клиент успеет переподключиться в ещё живую комнату.
+- **`realtime_gateway` не владеет соединениями.** Это выходной порт «отправь кадр / закрой сокет»; `last_seen`, heartbeat и поиск простаивающих соединений — у `connection_registry`. Смешение превратило бы `DeleteRoom` в зависимость от heartbeat-полей. Поверхность и инварианты — §5.3.
 - **Живой матч — в `match_store`, а не в `match_repository`.** `match_repository` — это PostgreSQL: сохранение **завершённых** матчей (Этап 19). Идущий `Match` (тик 60 Гц, курсоры, счёт) живёт в памяти процесса в реестре `match_store` (`room_code`/`match_id` → `Match`), иначе 60 Гц писали бы в БД (запрещено, арх. §8, Этап 19). Поэтому `match_store` нужен `StartMatchUseCase` (положить матч в реестр), `RunMatchLoopUseCase` (что тикать), `ProcessCursorMoveUseCase` (`cursor_move` должен попасть в нужный `Match`), `FinishMatchUseCase` (финализировать и убрать из реестра) и `HandleReconnectUseCase` (свежий снапшот для `match_resumed`). Домен порт не знает — `Match` передаётся ему снаружи.
 
 ### 5.2 Ошибка → владелец → транспорт
 
-| Ошибка | Слой | REST | WS | Кто поднимает / триггер |
-|---|---|---|---|---|
-| `VALIDATION_ERROR` | presentation/pydantic, domain | 422 | error, keep open | битый JSON, неверный payload, `x/y` вне `[0,1]`, невалидный `room_code` (`RoomCode`) |
-| `METHOD_NOT_ALLOWED` | presentation/Starlette | 405 | — | неподдерживаемый HTTP-метод |
-| `UNSUPPORTED_MEDIA_TYPE` | presentation/Starlette | 415 | — | не JSON `Content-Type` |
-| `UNAUTHENTICATED` | application/presentation | 401 | 4401 | нет/невалиден/истёк токен, неизвестный `player_id` |
-| `FORBIDDEN` | application | 403 | 4403 | не host, не участник, signaling чужому |
-| `NOT_FOUND` | application | 404 | 4404 | маршрут/сущность |
-| `USERNAME_INVALID` | domain | 422 | — | `Username` value object |
-| `USERNAME_TAKEN` | domain | 409 | 4409 | `Room.add_player` при чужом нике в комнате |
-| `ROOM_NOT_FOUND` | application | 404 | 4404 | `GetRoom`, `JoinRoom`, `DeleteRoom` |
-| `ROOM_FULL` | domain | 409 | 4409 | `Room.add_player`, 2/2 |
-| `ROOM_CLOSED` | domain | 409 | 4409 | `Room.add_player`, комната `finished` |
-| `ALREADY_IN_ROOM` | application | 409 | 4409 | `CreateRoom`, `JoinRoom` — другая активная комната |
-| `INVALID_ROOM_STATE` | domain | 409 | 4409 | `Room.add_player`/`start_match` (включая неготового участника); `mark_ready` вне `waiting` |
-| `NOT_IN_ROOM` | domain | 403 | 4403 | `Room.mark_ready` вне комнаты; `leave_room` идемпотентен и ошибки не даёт |
-| `JOIN_TIMEOUT` | application/presentation | 408 | 4408 | presentation (WS-handler, WIP), `join_room` не пришёл за 5 с |
-| `TOO_MANY_REQUESTS` | application | 429 | 4429 | `RateLimiter`, лимиты §0.6 |
-| `SERVER_ERROR` | presentation fallback | 500 | 4500 | неизвестная ошибка, необработанное исключение |
-| `SERVICE_UNAVAILABLE` | infrastructure/health | 503 | — | PostgreSQL/Redis недоступны; health — особый конверт |
+| Ошибка                   | Слой                          | REST | WS               | Кто поднимает / триггер                                                                                                               |
+|--------------------------|-------------------------------|------|------------------|---------------------------------------------------------------------------------------------------------------------------------------|
+| `VALIDATION_ERROR`       | presentation/pydantic, domain | 422  | error, keep open | битый JSON, неверный payload, `x/y` вне `[0,1]`, невалидный `room_code` (`RoomCode`)                                                  |
+| `METHOD_NOT_ALLOWED`     | presentation/Starlette        | 405  | —                | неподдерживаемый HTTP-метод                                                                                                           |
+| `UNSUPPORTED_MEDIA_TYPE` | presentation/Starlette        | 415  | —                | не JSON `Content-Type`                                                                                                                |
+| `UNAUTHENTICATED`        | application/presentation      | 401  | 4401             | нет/невалиден/истёк токен, неизвестный `player_id`                                                                                    |
+| `FORBIDDEN`              | application                   | 403  | 4403             | не host, не участник, signaling чужому                                                                                                |
+| `NOT_FOUND`              | application                   | 404  | 4404             | маршрут/сущность                                                                                                                      |
+| `USERNAME_INVALID`       | domain                        | 422  | —                | `Username` value object                                                                                                               |
+| `USERNAME_TAKEN`         | domain                        | 409  | 4409             | `Room.add_player` при чужом нике в комнате; `PlayerRepository.create` при гонке guest-ников (use case перечитывает, наружу не отдаёт) |
+| `ROOM_NOT_FOUND`         | application                   | 404  | 4404             | `GetRoom`, `JoinRoom`, `DeleteRoom`                                                                                                   |
+| `ROOM_FULL`              | domain                        | 409  | 4409             | `Room.add_player`, 2/2                                                                                                                |
+| `ROOM_CLOSED`            | domain                        | 409  | 4409             | `Room.add_player`, комната `finished`                                                                                                 |
+| `ALREADY_IN_ROOM`        | application                   | 409  | 4409             | `CreateRoom`, `JoinRoom` — другая активная комната                                                                                    |
+| `INVALID_ROOM_STATE`     | domain                        | 409  | 4409             | `Room.add_player`/`start_match` (включая неготового участника); `mark_ready` вне `waiting`                                            |
+| `NOT_IN_ROOM`            | domain                        | 403  | 4403             | `Room.mark_ready` вне комнаты; `leave_room` идемпотентен и ошибки не даёт                                                             |
+| `JOIN_TIMEOUT`           | application/presentation      | 408  | 4408             | presentation (WS-handler, WIP), `join_room` не пришёл за 5 с                                                                          |
+| `TOO_MANY_REQUESTS`      | application                   | 429  | 4429             | use case по результату `RateLimiter.check`, лимиты §0.6                                                                               |
+| `SERVER_ERROR`           | presentation fallback         | 500  | 4500             | неизвестная ошибка, необработанное исключение                                                                                         |
+| `SERVICE_UNAVAILABLE`    | infrastructure/health         | 503  | —                | PostgreSQL/Redis недоступны; health — особый конверт                                                                                  |
 
 **Правило:** точный код всегда в `error.code`; close-код — только транспортная группа. `4409` не говорит, что именно случилось: `ROOM_FULL`, `ROOM_CLOSED`, `INVALID_ROOM_STATE`, `USERNAME_TAKEN` или `ALREADY_IN_ROOM` — клиент читает кадр. Перед terminal close (кроме `1000`/`4001`) сервер обязан отправить `error`.
+
+### 5.3 `realtime_gateway`: исходящие WS-кадры
+
+**Что это.** Выходной порт application: «отправь кадр» и «закрой соединение». Он не принимает `WebSocket`, не хранит `last_seen`, не делает handshake, не проверяет membership и не знает доменных исключений. Причина — правило зависимостей: application не импортирует Starlette, иначе use case нельзя протестировать без ASGI, а транспорт протекает в бизнес-логику.
+
+| Метод        | Когда                                                             | Поведение                                             |
+|--------------|-------------------------------------------------------------------|-------------------------------------------------------|
+| `send_to`    | ответ или сигналинг одному игроку (`room_joined`, `webrtc_offer`) | нет соединения — no-op                                |
+| `broadcast`  | изменение лобби/матча (`player_joined`, `game_state`)             | снапшот живых соединений; мёртвые пропускаются        |
+| `close`      | отказ, кик, idle                                                  | закрыть одно соединение; повторный вызов — no-op      |
+| `close_room` | удаление или TTL комнаты                                          | `room_closed` всем, затем закрытие всех; идемпотентно |
+
+`RealtimeEvent` — application-DTO (`type` + `data`), не Starlette-объект и не JSON-строка. Домен отдаёт `MatchFinished`/`GoalScored`; application маппит их в `RealtimeEvent`, адаптер добавляет конверт `{type, data}` и сериализует. `close`/`close_room` принимают application-enum причины, а не число: `CloseReason` (`normal`, `idle`, `auth`, …) и `RoomCloseReason` (`host_deleted`, `timeout`, `server`). Числовой close-код выбирает адаптер по той же таблице, что и `presentation/errors.py`; **исключения** (`RoomFullError` → `4409`, `TooManyRequestsError` → `4429`) gateway не маппит — это делает presentation для текущего сокета.
+
+**Инварианты `close_room`.**
+
+1. `room_closed` уходит до закрытия сокетов: клиент получает причину и не уходит в reconnect-loop, приняв штатное закрытие за обрыв.
+2. Сначала фиксируется список соединений комнаты (из `connection_registry`, не из `RoomRepository`: комнаты может уже не быть), затем один broadcast, затем закрытие. Иначе часть клиентов получит `close` раньше `room_closed`.
+3. Повторный вызов и неизвестная комната — no-op: `DeleteRoom` и `ExpireIdleRooms` могут сработать одновременно.
+4. Ошибка одного сокета не отменяет остальные: отправка best-effort, исключение логируется.
+5. `reason` ограничен `host_deleted | timeout | server` (§2.4), а не произвольной строкой.
+
+**Почему `close_room`, а не цикл `close` в use case.** «Закрыть комнату» — один атомарный с точки зрения клиента сценарий: один `room_closed` на соединение, один порядок «кадр → close», единая обработка мёртвых сокетов. Цикл в use case размазал бы это по каждому владельцу (DELETE, sweeper) и допустил бы разные `reason` и порядок.
+
+**Граница с `connection_registry`.**
+
+| Вопрос                                           | Порт                  |
+|--------------------------------------------------|-----------------------|
+| кто подключён, когда был `last_seen`, кто молчит | `connection_registry` |
+| доставить кадр / закрыть сокет                   | `realtime_gateway`    |
+
+`connection_registry` нужен heartbeat/reconnect, которым нечего отправлять; `realtime_gateway` нужен владельцам состояния комнаты, которым не нужен `last_seen`. Слияние заставило бы `DeleteRoom` зависеть от heartbeat-полей и утяжелило бы fake. Адаптеры могут делить одно хранилище: gateway резолвит `(room_code, player_id)` через тот же реестр.
+
+**Порядок эффектов.** Gateway — не транзакция и не откатывает состояние. Use case сначала меняет состояние, потом отправляет кадры; упавшая отправка логируется, но не откатывает удаление. Обратный порядок запрещён: клиент получит `room_closed`, переподключится и найдёт живую комнату. Поэтому в `DeleteRoom`: `FinishMatch(aborted)` при `running` → `room_repository.delete` → `realtime_gateway.close_room(host_deleted)`.
+
+**Чего порт не делает:** handshake и `join_room`, auth, rate limit, heartbeat, TTL, хранение `Match`, проверку host/membership и маппинг исключений. Проверка, что игрок состоит в комнате, — на use case/domain; gateway только доставляет по ключу.
 
 ---
 
@@ -253,5 +416,10 @@ WS-handlers и схемы — наброски/WIP, а не текущие де�
   уже принимает `now` снаружи (`start`/`tick`/`finish_by_timer`/`forfeit`/`abort`) и не
   вызывает `datetime.now`.
 - **Порты** `leaderboard_repository`, `match_repository`, `match_store`,
-  `realtime_gateway`, `connection_registry` описаны в §5.1, но файлов ещё нет — они
-  появятся вместе с use cases, которые их требуют.
+  `realtime_gateway`, `connection_registry` описаны в §5.1 (методы, возвращаемые
+  значения, ошибки), но файлов ещё нет — они появятся вместе с use cases, которые их
+  требуют.
+- **Открытые контракты MVP:** `RoomRepository.save` + optimistic lock для join;
+  атомарность `match_repository.save` + `player_repository.update_stats` (unit of work);
+  find-or-create для гонки guest-ников; `TokenService.decode -> TokenClaims`. Они
+  перечислены в §5.1 и не блокируют текущий REST-срез, но блокируют Join/Finish.
