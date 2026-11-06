@@ -194,15 +194,15 @@ async def test_rejects_player_already_in_active_room(
     create_room: CreateRoomUseCase,
     existing_player: PlayerRecord,
     room_repository: FakeRoomRepository,
-    active_room_record: RoomRecord,
+    waiting_room_record: RoomRecord,
     code_generator: FakeCodeGenerator,
 ) -> None:
-    room_repository.seed_active(active_room_record)
+    room_repository.seed_active(waiting_room_record)
 
     with pytest.raises(AlreadyInRoomError) as raised:
         await create_room.execute(_command(existing_player))
 
-    assert raised.value.details["room_code"] == active_room_record.code.value
+    assert raised.value.details["room_code"] == waiting_room_record.code.value
     assert room_repository.active_lookups == [existing_player.player_id]
     assert room_repository.created == []
     assert code_generator.calls == 0
@@ -226,9 +226,9 @@ async def test_retries_when_generated_code_is_taken(
     existing_player: PlayerRecord,
     room_repository: FakeRoomRepository,
     code_generator: FakeCodeGenerator,
-    active_room_record: RoomRecord,
+    waiting_room_record: RoomRecord,
 ) -> None:
-    room_repository.seed_room(active_room_record)
+    room_repository.seed_room(waiting_room_record)
 
     result = await create_room.execute(_command(existing_player))
 

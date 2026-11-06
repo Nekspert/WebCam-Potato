@@ -43,7 +43,7 @@ async def test_reuses_existing_player_without_creating(
     player_repository: FakePlayerRepository,
     existing_player_record: PlayerRecord,
 ) -> None:
-    player_repository.existing = existing_player_record
+    player_repository.seed(existing_player_record)
 
     result = await create_guest_player.execute(
         _command("guest01"),
@@ -74,7 +74,7 @@ async def test_issued_token_with_resolved_player_identity(
     token_service: FakeTokenService,
     existing_player_record: PlayerRecord,
 ) -> None:
-    player_repository.existing = existing_player_record
+    player_repository.seed(existing_player_record)
 
     result = await create_guest_player.execute(
         _command("guest01"),
@@ -165,7 +165,7 @@ async def test_rate_limited_request_does_not_reveal_existing_username(
     existing_player_record: PlayerRecord,
     game_rules: GameRulesConfig,
 ) -> None:
-    player_repository.existing = existing_player_record
+    player_repository.seed(existing_player_record)
     rate_limiter.allowed = False
 
     with pytest.raises(TooManyRequestsError) as raised:

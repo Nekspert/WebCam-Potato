@@ -1,10 +1,12 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
+from app.application.dto.commands import FinishMatchCommand
 from app.application.dto.read_models import PlayerRecord
 from app.application.dto.read_models.room_player_record import RoomPlayerRecord
 from app.application.dto.read_models.room_record import RoomRecord
-from app.domain.entities import Player, Room
+from app.application.dto.realtime import RealtimeEvent, RoomCloseReason
+from app.domain.entities import Match, Player, Room
 from app.domain.value_objects import PlayerId, RoomCode, Username
 
 CREATED_AT = datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
@@ -19,23 +21,28 @@ class RateLimitCall:
 
 class FakePlayerRepository:
     def __init__(self) -> None:
-        self.existing: PlayerRecord | None = None
-
+        self.players: dict[PlayerId, PlayerRecord] = {}
         self.lookups: list[Username] = []
         self.id_lookups: list[PlayerId] = []
         self.created_players: list[Player] = []
         self.created_records: list[PlayerRecord] = []
+        self.stats_calls: list[tuple[PlayerId, int, int]] = []
+        self.stats_error: Exception | None = None
 
-    def seed(self, record: PlayerRecord) -> None:
-        self.existing = record
+    def seed(self, *records: PlayerRecord) -> None:
+        for record in records:
+            self.players[record.player_id] = record
 
     async def find_by_username(self, username: Username) -> PlayerRecord | None:
         self.lookups.append(username)
-        return self.existing
+        return next(
+            (record for record in self.players.values() if record.username == username),
+            None,
+        )
 
     async def find_by_id(self, player_id: PlayerId) -> PlayerRecord | None:
         self.id_lookups.append(player_id)
-        return self.existing
+        return self.players.get(player_id)
 
     async def create(self, player: Player) -> PlayerRecord:
         record = PlayerRecord(
@@ -46,7 +53,7 @@ class FakePlayerRepository:
             created_at=CREATED_AT,
             matches_played=0,
         )
-
+        self.players[record.player_id] = record
         self.created_records.append(record)
         self.created_players.append(player)
 
@@ -55,7 +62,48 @@ class FakePlayerRepository:
     async def update_stats(
         self, player_id: PlayerId, *, wins_delta: int, losses_delta: int
     ) -> None:
-        raise NotImplementedError
+        if self.stats_error is not None:
+            raise self.stats_error
+
+        self.stats_calls.append((player_id, wins_delta, losses_delta))
+        record = self.players[player_id]
+        self.players[player_id] = replace(
+            record, wins=record.wins + wins_delta, losses=record.losses + losses_delta
+        )
+
+
+class FakeMatchStore:
+    """Registry of live matches with pop semantics (the claim contract)."""
+
+    def __init__(self) -> None:
+        self.matches: dict[str, Match] = {}
+
+    def put(self, match: Match) -> bool:
+        key = str(match.room_code)
+        if key in self.matches:
+            return False
+        self.matches[key] = match
+        return True
+
+    def get(self, room_code: RoomCode) -> Match | None:
+        return self.matches.get(str(room_code))
+
+    def list(self) -> list[Match]:
+        return list(self.matches.values())
+
+    def remove(self, room_code: RoomCode) -> Match | None:
+        return self.matches.pop(str(room_code), None)
+
+
+class FakeMatchRepository:
+    def __init__(self) -> None:
+        self.saved: list[Match] = []
+        self.save_error: Exception | None = None
+
+    async def save(self, match: Match) -> None:
+        if self.save_error is not None:
+            raise self.save_error
+        self.saved.append(match)
 
 
 class FakeTokenService:
@@ -163,3 +211,32 @@ class FakeRateLimiter:
     async def check(self, key: str, *, limit: int, window_sec: int) -> bool:
         self.calls.append(RateLimitCall(key=key, limit=limit, window_sec=window_sec))
         return self.allowed
+
+
+@dataclass(frozen=True, slots=True)
+class ClosedRoom:
+    code: RoomCode
+    reason: RoomCloseReason
+
+
+class FakeRealtimeGateway:
+    def __init__(self) -> None:
+        self.closed_rooms: list[ClosedRoom] = []
+        self.broadcasts: list[tuple[RoomCode, RealtimeEvent]] = []
+        self.broadcast_error: Exception | None = None
+
+    async def close_room(self, room_code: RoomCode, *, reason: RoomCloseReason) -> None:
+        self.closed_rooms.append(ClosedRoom(code=room_code, reason=reason))
+
+    async def broadcast(self, room_code: RoomCode, event: RealtimeEvent) -> None:
+        if self.broadcast_error is not None:
+            raise self.broadcast_error
+        self.broadcasts.append((room_code, event))
+
+
+class StubFinishMatchUseCase:
+    def __init__(self) -> None:
+        self.finished: list[FinishMatchCommand] = []
+
+    async def execute(self, command: FinishMatchCommand) -> None:
+        self.finished.append(command)

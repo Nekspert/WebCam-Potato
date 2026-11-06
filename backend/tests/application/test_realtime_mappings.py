@@ -1,0 +1,128 @@
+import datetime as dt
+
+import pytest
+
+from app.application.dto.read_models import PlayerRecord
+from app.application.dto.realtime import RealtimeEventType
+from app.application.dto.realtime.mappings import match_finished
+from app.core.config import GameRulesConfig
+from app.domain.entities import Match, Player, Room
+from app.domain.enums import AvatarMode
+from app.domain.exceptions import InvalidRoomStateError
+from app.domain.value_objects import PlayerId, Username
+
+pytestmark = pytest.mark.unit
+
+NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+
+
+def _room_with_two_players() -> Room:
+    room = Room.create(
+        Player(username=Username("alice")),
+        avatar_mode=AvatarMode.WEBCAM,
+        ttl=dt.timedelta(minutes=6),
+    )
+    room.add_player(Player(username=Username("bob")), avatar_mode=AvatarMode.AVATAR)
+    return room
+
+
+def _started_match() -> Match:
+    match = Match.create_from_room(_room_with_two_players(), now=NOW)
+    match.start(GameRulesConfig(rng_seed=20240101), now=NOW)
+    return match
+
+
+def _records(match: Match, *, wins: int, losses: int) -> dict[PlayerId, PlayerRecord]:
+    return {
+        player.id: PlayerRecord(
+            player_id=player.id,
+            username=player.username,
+            wins=wins,
+            losses=losses,
+            matches_played=0,
+            created_at=NOW,
+        )
+        for player in match.players
+    }
+
+
+def test_payload_has_exact_contract_key_set() -> None:
+    match = _started_match()
+    _alice, bob = match.player_ids
+    match.score[bob] = 1
+    match.finish_by_timer(now=NOW + dt.timedelta(seconds=90))
+
+    event = match_finished(match, _records(match, wins=42, losses=7))
+
+    assert event.type == RealtimeEventType.MATCH_FINISHED
+    assert set(event.data.keys()) == {
+        "match_id",
+        "reason",
+        "winner_id",
+        "draw",
+        "players",
+    }
+    assert set(event.data["players"][0].keys()) == {
+        "player_id",
+        "username",
+        "score",
+        "wins",
+        "losses",
+    }
+
+
+def test_identifiers_are_strings_and_winner_id_is_none_on_draw() -> None:
+    match = _started_match()
+    match.finish_by_timer(now=NOW + dt.timedelta(seconds=90))
+
+    event = match_finished(match, _records(match, wins=0, losses=0))
+
+    data = event.data
+    assert isinstance(data["match_id"], str)
+    assert isinstance(data["players"][0]["player_id"], str)
+    assert data["winner_id"] is None
+    assert data["draw"] is True
+
+
+def test_score_counts_conceded_goals_winner_has_fewer() -> None:
+    match = _started_match()
+    alice, bob = match.player_ids
+    match.score[bob] = 3
+    match.finish_by_timer(now=NOW + dt.timedelta(seconds=90))
+
+    event = match_finished(match, _records(match, wins=0, losses=0))
+
+    frames = {entry["player_id"]: entry for entry in event.data["players"]}
+    assert frames[alice.value]["score"] == 0
+    assert frames[bob.value]["score"] == 3
+    assert event.data["winner_id"] == alice.value
+
+
+def test_wins_losses_come_from_records_not_from_match() -> None:
+    match = _started_match()
+    alice, _bob = match.player_ids
+    match.score[_bob] = 1
+    match.finish_by_timer(now=NOW + dt.timedelta(seconds=90))
+
+    event = match_finished(match, _records(match, wins=42, losses=7))
+
+    frames = {entry["player_id"]: entry for entry in event.data["players"]}
+    assert frames[alice.value]["wins"] == 42
+    assert frames[alice.value]["losses"] == 7
+
+
+def test_reason_is_the_actual_finish_reason() -> None:
+    match = _started_match()
+    leaver, _stayed = match.player_ids
+    match.forfeit(leaving_player=leaver, now=NOW + dt.timedelta(seconds=30))
+
+    event = match_finished(match, _records(match, wins=0, losses=0))
+
+    assert event.data["reason"] == "forfeit"
+
+
+def test_unfinished_match_is_rejected() -> None:
+    match = _started_match()
+
+    with pytest.raises(InvalidRoomStateError):
+        match_finished(match, _records(match, wins=0, losses=0))

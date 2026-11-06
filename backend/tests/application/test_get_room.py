@@ -33,25 +33,25 @@ def _query(room_code: str = "A7K2") -> GetRoomQuery:
 async def test_returns_room_details_for_anonymous_viewer(
     get_room: GetRoomUseCase,
     room_repository: FakeRoomRepository,
-    active_room_record: RoomRecord,
+    waiting_room_record: RoomRecord,
 ) -> None:
-    room_repository.seed_room(active_room_record)
+    room_repository.seed_room(waiting_room_record)
 
     result = await get_room.execute(_query())
 
-    assert result.room_code == active_room_record.code.value
-    assert result.host_player_id == active_room_record.host_player_id.value
+    assert result.room_code == waiting_room_record.code.value
+    assert result.host_player_id == waiting_room_record.host_player_id.value
     assert result.status == RoomState.WAITING.value
-    assert result.max_players == active_room_record.max_players
-    assert result.created_at == active_room_record.created_at
-    assert result.expires_at == active_room_record.expires_at
+    assert result.max_players == waiting_room_record.max_players
+    assert result.created_at == waiting_room_record.created_at
+    assert result.expires_at == waiting_room_record.expires_at
 
 
 @pytest.mark.asyncio
 async def test_maps_room_members_to_result_players(
     get_room: GetRoomUseCase,
     room_repository: FakeRoomRepository,
-    active_room_record: RoomRecord,
+    waiting_room_record: RoomRecord,
 ) -> None:
     member = RoomPlayerRecord(
         player_id=PlayerId.generate(),
@@ -59,7 +59,7 @@ async def test_maps_room_members_to_result_players(
         avatar_mode=AvatarMode.AVATAR,
         ready=True,
     )
-    room_repository.seed_room(replace(active_room_record, players=[member]))
+    room_repository.seed_room(replace(waiting_room_record, players=[member]))
 
     result = await get_room.execute(_query())
 
@@ -101,9 +101,9 @@ async def test_missing_room_is_not_found(
 async def test_finished_room_is_not_found(
     get_room: GetRoomUseCase,
     room_repository: FakeRoomRepository,
-    active_room_record: RoomRecord,
+    finished_room_record: RoomRecord,
 ) -> None:
-    room_repository.seed_room(replace(active_room_record, status=RoomState.FINISHED))
+    room_repository.seed_room(finished_room_record)
 
     with pytest.raises(RoomNotFoundError):
         await get_room.execute(_query())
@@ -114,10 +114,10 @@ async def test_expired_waiting_room_is_not_found_on_read_path(
     get_room: GetRoomUseCase,
     room_repository: FakeRoomRepository,
     clock: FakeClock,
-    active_room_record: RoomRecord,
+    waiting_room_record: RoomRecord,
 ) -> None:
-    room_repository.seed_room(active_room_record)
-    clock.set(active_room_record.expires_at)
+    room_repository.seed_room(waiting_room_record)
+    clock.set(waiting_room_record.expires_at)
 
     with pytest.raises(RoomNotFoundError):
         await get_room.execute(_query())
@@ -128,14 +128,14 @@ async def test_waiting_room_is_visible_before_expiry(
     get_room: GetRoomUseCase,
     room_repository: FakeRoomRepository,
     clock: FakeClock,
-    active_room_record: RoomRecord,
+    waiting_room_record: RoomRecord,
 ) -> None:
-    room_repository.seed_room(active_room_record)
-    clock.set(active_room_record.expires_at - timedelta(seconds=1))
+    room_repository.seed_room(waiting_room_record)
+    clock.set(waiting_room_record.expires_at - timedelta(seconds=1))
 
     result = await get_room.execute(_query())
 
-    assert result.room_code == active_room_record.code.value
+    assert result.room_code == waiting_room_record.code.value
 
 
 @pytest.mark.asyncio
@@ -143,10 +143,10 @@ async def test_running_room_outlives_ttl(
     get_room: GetRoomUseCase,
     room_repository: FakeRoomRepository,
     clock: FakeClock,
-    active_room_record: RoomRecord,
+    running_room_record: RoomRecord,
 ) -> None:
-    room_repository.seed_room(replace(active_room_record, status=RoomState.RUNNING))
-    clock.set(active_room_record.expires_at + timedelta(hours=1))
+    room_repository.seed_room(running_room_record)
+    clock.set(running_room_record.expires_at + timedelta(hours=1))
 
     result = await get_room.execute(_query())
 
@@ -159,9 +159,9 @@ async def test_checks_ip_rate_limit(
     room_repository: FakeRoomRepository,
     rate_limiter: FakeRateLimiter,
     game_rules: GameRulesConfig,
-    active_room_record: RoomRecord,
+    waiting_room_record: RoomRecord,
 ) -> None:
-    room_repository.seed_room(active_room_record)
+    room_repository.seed_room(waiting_room_record)
 
     await get_room.execute(_query())
 

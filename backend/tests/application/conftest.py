@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import pytest
@@ -7,6 +8,8 @@ from app.application.dto.read_models.room_record import RoomRecord
 from app.application.use_cases import (
     CreateGuestPlayerUseCase,
     CreateRoomUseCase,
+    DeleteRoomUseCase,
+    FinishMatchUseCase,
     GetCurrentPlayerUseCase,
     GetRoomUseCase,
 )
@@ -16,10 +19,14 @@ from app.domain.value_objects import PlayerId, RoomCode, Username
 from tests.application.fakes import (
     FakeClock,
     FakeCodeGenerator,
+    FakeMatchRepository,
+    FakeMatchStore,
     FakePlayerRepository,
     FakeRateLimiter,
+    FakeRealtimeGateway,
     FakeRoomRepository,
     FakeTokenService,
+    StubFinishMatchUseCase,
 )
 
 
@@ -89,6 +96,23 @@ def existing_player_record() -> PlayerRecord:
 
 
 @pytest.fixture()
+def make_player_record() -> Callable[..., PlayerRecord]:
+    def _make(
+        username: str = "guest02", *, player_id: PlayerId | None = None
+    ) -> PlayerRecord:
+        return PlayerRecord(
+            player_id=player_id if player_id is not None else PlayerId.generate(),
+            username=Username(username),
+            wins=0,
+            losses=0,
+            matches_played=0,
+            created_at=datetime(2023, 5, 6, 7, 8, 9, tzinfo=UTC),
+        )
+
+    return _make
+
+
+@pytest.fixture()
 def existing_player(
     player_repository: FakePlayerRepository,
     existing_player_record: PlayerRecord,
@@ -98,11 +122,37 @@ def existing_player(
 
 
 @pytest.fixture()
-def active_room_record(existing_player_record: PlayerRecord) -> RoomRecord:
+def waiting_room_record(existing_player_record: PlayerRecord) -> RoomRecord:
     return RoomRecord(
         code=RoomCode("A7K2"),
         host_player_id=existing_player_record.player_id,
         status=RoomState.WAITING,
+        max_players=2,
+        players=[],
+        created_at=datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC),
+        expires_at=datetime(2024, 1, 2, 3, 10, 5, tzinfo=UTC),
+    )
+
+
+@pytest.fixture()
+def finished_room_record(existing_player_record: PlayerRecord) -> RoomRecord:
+    return RoomRecord(
+        code=RoomCode("A7K2"),
+        host_player_id=existing_player_record.player_id,
+        status=RoomState.FINISHED,
+        max_players=2,
+        players=[],
+        created_at=datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC),
+        expires_at=datetime(2024, 1, 2, 3, 10, 5, tzinfo=UTC),
+    )
+
+
+@pytest.fixture()
+def running_room_record(existing_player_record: PlayerRecord) -> RoomRecord:
+    return RoomRecord(
+        code=RoomCode("A7K2"),
+        host_player_id=existing_player_record.player_id,
+        status=RoomState.RUNNING,
         max_players=2,
         players=[],
         created_at=datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC),
@@ -123,6 +173,11 @@ def code_generator() -> FakeCodeGenerator:
 @pytest.fixture()
 def rate_limiter() -> FakeRateLimiter:
     return FakeRateLimiter()
+
+
+@pytest.fixture()
+def realtime_gateway() -> FakeRealtimeGateway:
+    return FakeRealtimeGateway()
 
 
 @pytest.fixture()
@@ -159,4 +214,60 @@ def create_room(
         _limiter=rate_limiter,
         _frontend=frontend_config,
         _rules=game_rules,
+    )
+
+
+@pytest.fixture()
+def finish_match() -> StubFinishMatchUseCase:
+    return StubFinishMatchUseCase()
+
+
+@pytest.fixture()
+def match_store() -> FakeMatchStore:
+    return FakeMatchStore()
+
+
+@pytest.fixture()
+def match_repository() -> FakeMatchRepository:
+    return FakeMatchRepository()
+
+
+@pytest.fixture()
+def match_rules() -> GameRulesConfig:
+    """Default gameplay rules (max_players=2) for building an active Match."""
+
+    return GameRulesConfig(rng_seed=20240101)
+
+
+@pytest.fixture()
+def finish_match_use_case(
+    player_repository: FakePlayerRepository,
+    match_repository: FakeMatchRepository,
+    match_store: FakeMatchStore,
+    clock: FakeClock,
+    realtime_gateway: FakeRealtimeGateway,
+) -> FinishMatchUseCase:
+    return FinishMatchUseCase(
+        _players=player_repository,
+        _matches=match_repository,
+        _match_store=match_store,
+        _clock=clock,
+        _realtime_gateway=realtime_gateway,
+    )
+
+
+@pytest.fixture()
+def delete_room(
+    room_repository: FakeRoomRepository,
+    player_repository: FakePlayerRepository,
+    clock: FakeClock,
+    realtime_gateway: FakeRealtimeGateway,
+    finish_match: StubFinishMatchUseCase,
+) -> DeleteRoomUseCase:
+    return DeleteRoomUseCase(
+        _players=player_repository,
+        _rooms=room_repository,
+        _clock=clock,
+        _realtime_gateway=realtime_gateway,
+        _finish_match=finish_match,
     )
