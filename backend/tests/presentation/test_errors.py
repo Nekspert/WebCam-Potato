@@ -11,14 +11,22 @@ from app.application.exceptions import (
     RoomNotFoundError,
     TooManyRequestsError,
 )
+from app.domain.enums import FinishReason
 from app.domain.exceptions import (
     DomainError,
+    InvalidFinishReasonError,
+    InvalidMatchIdError,
+    InvalidPlayerIdError,
     InvalidRoomCodeError,
     InvalidRoomStateError,
     RoomClosedError,
     UsernameTakenError,
 )
-from app.presentation.errors import register_exception_handlers, ws_close_code_for
+from app.presentation.errors import (
+    http_status_for,
+    register_exception_handlers,
+    ws_close_code_for,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -61,6 +69,11 @@ def client() -> TestClient:
             "Room code must be 4 characters",
             {"alphabet": "A-HJ-NP-Z2-9"},
         )
+
+    @app.get("/domain/invalid-finish-reason")
+    async def _domain_invalid_finish_reason() -> dict[str, str]:
+        FinishReason("nuclear")
+        return {}
 
     @app.get("/domain/subclass")
     async def _domain_subclass() -> dict[str, str]:
@@ -127,6 +140,29 @@ def test_invalid_room_code_is_validation_error(client: TestClient) -> None:
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
     assert response.json()["error"]["details"] == {"alphabet": "A-HJ-NP-Z2-9"}
+
+
+def test_invalid_finish_reason_is_validation_error(client: TestClient) -> None:
+    response = client.get("/domain/invalid-finish-reason")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert response.json()["error"]["details"] == {
+        "allowed": ["timer", "forfeit", "aborted"]
+    }
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        InvalidRoomCodeError(),
+        InvalidPlayerIdError(),
+        InvalidMatchIdError(),
+        InvalidFinishReasonError(),
+    ],
+)
+def test_identifier_validation_errors_are_422(error: DomainError) -> None:
+    assert http_status_for(error) == 422
 
 
 def test_subclass_is_resolved_through_mro(client: TestClient) -> None:

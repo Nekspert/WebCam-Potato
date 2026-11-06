@@ -2,7 +2,12 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from app.domain.exceptions import InvalidRoomCodeError, InvalidUsernameError
+from app.domain.exceptions import (
+    InvalidMatchIdError,
+    InvalidPlayerIdError,
+    InvalidRoomCodeError,
+    InvalidUsernameError,
+)
 from app.domain.value_objects import (
     MatchId,
     PlayerId,
@@ -65,9 +70,9 @@ class TestPlayerId:
         assert pid.value == raw.lower()
 
     def test_invalid_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(InvalidPlayerIdError):
             PlayerId("not-a-uuid")
-        with pytest.raises(ValueError):
+        with pytest.raises(InvalidPlayerIdError):
             PlayerId("123")
 
     def test_equality(self) -> None:
@@ -171,10 +176,10 @@ class TestMatchId:
         assert mid.value == raw.lower()
 
     def test_invalid_raises(self) -> None:
-        with pytest.raises(ValueError):
-            PlayerId("not-a-uuid")
-        with pytest.raises(ValueError):
-            PlayerId("123")
+        with pytest.raises(InvalidMatchIdError):
+            MatchId("not-a-uuid")
+        with pytest.raises(InvalidMatchIdError):
+            MatchId("123")
 
     def test_equality(self) -> None:
         mid = MatchId.generate()

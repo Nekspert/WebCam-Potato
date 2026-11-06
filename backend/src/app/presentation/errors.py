@@ -27,6 +27,9 @@ from ..application.exceptions import (
 )
 from ..domain.exceptions import (
     DomainError,
+    InvalidFinishReasonError,
+    InvalidMatchIdError,
+    InvalidPlayerIdError,
     InvalidRoomCodeError,
     InvalidRoomStateError,
     InvalidUsernameError,
@@ -44,6 +47,9 @@ ERROR_TO_HTTP_STATUS: dict[type[Exception], int] = {
     # Domain errors
     InvalidUsernameError: 422,
     InvalidRoomCodeError: 422,
+    InvalidPlayerIdError: 422,
+    InvalidMatchIdError: 422,
+    InvalidFinishReasonError: 422,
     UsernameTakenError: 409,
     RoomFullError: 409,
     RoomClosedError: 409,

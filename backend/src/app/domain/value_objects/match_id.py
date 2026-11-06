@@ -3,6 +3,8 @@ import uuid
 from dataclasses import dataclass
 from typing import final
 
+from app.domain.exceptions import InvalidMatchIdError
+
 _MATCH_ID_PATTERN = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
@@ -19,7 +21,7 @@ class MatchId:
         normalized = self.value.strip().lower()
 
         if not _MATCH_ID_PATTERN.match(normalized):
-            raise ValueError("MatchId must be a valid UUID string")
+            raise InvalidMatchIdError(message="MatchId must be a valid UUID string")
 
         object.__setattr__(self, "value", normalized)
 

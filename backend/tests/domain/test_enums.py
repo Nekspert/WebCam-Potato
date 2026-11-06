@@ -1,6 +1,7 @@
 import pytest
 
 from app.domain.enums import CursorInputResult, FinishReason, MatchState, RoomState
+from app.domain.exceptions import InvalidFinishReasonError
 
 pytestmark = pytest.mark.unit
 
@@ -45,6 +46,17 @@ class TestFinishReason:
 
     def test_members_count(self) -> None:
         assert len(list(FinishReason)) == 3
+
+    def test_unknown_value_raises_domain_error(self) -> None:
+        with pytest.raises(InvalidFinishReasonError) as raised:
+            FinishReason("nuclear")
+
+        assert raised.value.code == "VALIDATION_ERROR"
+        assert raised.value.details == {"allowed": ["timer", "forfeit", "aborted"]}
+
+    def test_valid_values_still_parse(self) -> None:
+        assert FinishReason("timer") is FinishReason.TIMER
+        assert FinishReason(FinishReason.ABORTED) is FinishReason.ABORTED
 
 
 class TestCursorInputResult:

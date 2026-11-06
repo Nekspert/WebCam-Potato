@@ -3,6 +3,8 @@ import uuid
 from dataclasses import dataclass
 from typing import final
 
+from app.domain.exceptions import InvalidPlayerIdError
+
 _PLAYER_ID_PATTERN = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
@@ -19,7 +21,7 @@ class PlayerId:
         normalized = self.value.strip().lower()
 
         if not _PLAYER_ID_PATTERN.match(normalized):
-            raise ValueError("PlayerId must be a valid UUID string")
+            raise InvalidPlayerIdError(message="PlayerId must be a valid UUID string")
 
         object.__setattr__(self, "value", normalized)
 

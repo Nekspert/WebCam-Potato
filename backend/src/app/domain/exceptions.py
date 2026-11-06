@@ -28,6 +28,24 @@ class InvalidRoomCodeError(DomainError):
     code = "VALIDATION_ERROR"
 
 
+class InvalidPlayerIdError(DomainError):
+    """player_id is not a valid UUID string."""
+
+    code = "VALIDATION_ERROR"
+
+
+class InvalidMatchIdError(DomainError):
+    """match_id is not a valid UUID string."""
+
+    code = "VALIDATION_ERROR"
+
+
+class InvalidFinishReasonError(DomainError):
+    """Finish reason is not one of ``timer``/``forfeit``/``aborted``."""
+
+    code = "VALIDATION_ERROR"
+
+
 class UsernameTakenError(DomainError):
     """Username is already taken by another player."""
 
