@@ -6,6 +6,7 @@ from .player_repository import PlayerRepository
 from .rate_limiter import RateLimiter
 from .realtime_gateway import RealtimeGateway
 from .room_repository import RoomRepository
+from .start_scheduler import StartScheduler
 from .token_service import TokenService
 
 __all__ = [
@@ -17,5 +18,6 @@ __all__ = [
     "RateLimiter",
     "RealtimeGateway",
     "RoomRepository",
+    "StartScheduler",
     "TokenService",
 ]

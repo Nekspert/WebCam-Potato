@@ -7,6 +7,15 @@ from app.domain.exceptions import InvalidRoomStateError
 from app.domain.value_objects import PlayerId
 
 
+def ready_changed(player_id: PlayerId, ready: bool) -> RealtimeEvent:
+    """Serialize ``ready_changed`` (§2.4)."""
+
+    return RealtimeEvent(
+        type=RealtimeEventType.READY_CHANGED,
+        data={"player_id": player_id.value, "ready": ready},
+    )
+
+
 def game_started(match: Match) -> RealtimeEvent:
     """Serialize ``game_started`` (§2.5): match metadata + authoritative layout."""
 

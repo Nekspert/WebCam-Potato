@@ -86,6 +86,19 @@ class Room:
         return len(self.members) >= self.max_players
 
     @property
+    def all_ready(self) -> bool:
+        """Full composition with every member ready (the KC-S1 start gate)."""
+        return self.is_full and all(member.ready for member in self.members)
+
+    def member_ready(self, player_id: PlayerId) -> bool | None:
+        """Readiness of a member; ``None`` when the player is not a member."""
+        member = next(
+            (m for m in self.members if m.player.id == player_id),
+            None,
+        )
+        return member.ready if member is not None else None
+
+    @property
     def player_count(self) -> int:
         return len(self.members)
 
