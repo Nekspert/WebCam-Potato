@@ -3,6 +3,7 @@ from collections.abc import Mapping
 from app.application.dto.read_models import PlayerRecord
 from app.application.dto.realtime import RealtimeEvent, RealtimeEventType
 from app.domain.entities import Match
+from app.domain.events import GoalScored, Respawn
 from app.domain.exceptions import InvalidRoomStateError
 from app.domain.value_objects import PlayerId
 
@@ -32,6 +33,47 @@ def game_started(match: Match) -> RealtimeEvent:
             "duration_sec": match.rules.match_duration,
             "tick_rate": match.rules.tick_rate,
             "geometry": match.geometry.to_dict(),
+        },
+    )
+
+
+def game_state(match: Match) -> RealtimeEvent:
+    """Serialize ``game_state`` (§2.6) from the domain snapshot."""
+
+    if match.rules is None:
+        raise InvalidRoomStateError(
+            message="Cannot map game_state for an unstarted match",
+            details={"match_id": match.match_id.value},
+        )
+
+    return RealtimeEvent(
+        type=RealtimeEventType.GAME_STATE,
+        data=match.to_game_state(),
+    )
+
+
+def goal_scored(event: GoalScored) -> RealtimeEvent:
+    """Serialize ``goal_scored`` (§2.4): ``score`` is conceded goals."""
+
+    return RealtimeEvent(
+        type=RealtimeEventType.GOAL_SCORED,
+        data={
+            "scored_by": event.scored_by.value,
+            "conceded_by": event.conceded_by.value,
+            "score": {str(pid): value for pid, value in event.score.items()},
+            "potato_owner_reset": event.potato_owner_reset,
+        },
+    )
+
+
+def respawn(event: Respawn) -> RealtimeEvent:
+    """Serialize ``respawn`` (§2.4)."""
+
+    return RealtimeEvent(
+        type=RealtimeEventType.RESPAWN,
+        data={
+            "potato": {"x": event.potato.x, "y": event.potato.y},
+            "delay_ms": event.delay_ms,
         },
     )
 
