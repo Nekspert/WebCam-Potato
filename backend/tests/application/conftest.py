@@ -12,6 +12,7 @@ from app.application.use_cases import (
     FinishMatchUseCase,
     GetCurrentPlayerUseCase,
     GetRoomUseCase,
+    SetReadyUseCase,
     StartMatchUseCase,
 )
 from app.core.config import FrontendConfig, GameRulesConfig
@@ -26,6 +27,7 @@ from tests.application.fakes import (
     FakeRateLimiter,
     FakeRealtimeGateway,
     FakeRoomRepository,
+    FakeStartScheduler,
     FakeTokenService,
     StubFinishMatchUseCase,
 )
@@ -270,6 +272,30 @@ def start_match_use_case(
         _match_store=match_store,
         _clock=clock,
         _realtime_gateway=realtime_gateway,
+        _rules=match_rules,
+    )
+
+
+@pytest.fixture()
+def start_scheduler() -> FakeStartScheduler:
+    return FakeStartScheduler()
+
+
+@pytest.fixture()
+def set_ready_use_case(
+    room_repository: FakeRoomRepository,
+    clock: FakeClock,
+    realtime_gateway: FakeRealtimeGateway,
+    start_scheduler: FakeStartScheduler,
+    start_match_use_case: StartMatchUseCase,
+    match_rules: GameRulesConfig,
+) -> SetReadyUseCase:
+    return SetReadyUseCase(
+        _rooms=room_repository,
+        _clock=clock,
+        _realtime_gateway=realtime_gateway,
+        _scheduler=start_scheduler,
+        _start_match=start_match_use_case,
         _rules=match_rules,
     )
 

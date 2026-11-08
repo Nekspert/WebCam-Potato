@@ -4,7 +4,11 @@ import pytest
 
 from app.application.dto.read_models import PlayerRecord
 from app.application.dto.realtime import RealtimeEventType
-from app.application.dto.realtime.mappings import game_started, match_finished
+from app.application.dto.realtime.mappings import (
+    game_started,
+    match_finished,
+    ready_changed,
+)
 from app.core.config import GameRulesConfig
 from app.domain.entities import Match, Player, Room
 from app.domain.enums import AvatarMode
@@ -157,3 +161,14 @@ def test_game_started_rejects_unstarted_match() -> None:
 
     with pytest.raises(InvalidRoomStateError):
         game_started(match)
+
+
+def test_ready_changed_payload_is_exact_contract_pair() -> None:
+    alice = _room_with_two_players().players[0]
+
+    event = ready_changed(alice.id, True)
+
+    assert event.type == RealtimeEventType.READY_CHANGED
+    assert set(event.data.keys()) == {"player_id", "ready"}
+    assert event.data["player_id"] == alice.id.value
+    assert event.data["ready"] is True

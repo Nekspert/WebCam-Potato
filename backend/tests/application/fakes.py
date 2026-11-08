@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
@@ -104,6 +105,28 @@ class FakeMatchRepository:
         if self.save_error is not None:
             raise self.save_error
         self.saved.append(match)
+
+
+class FakeStartScheduler:
+    """In-memory autostart registry: pending deadline per room (fake port)."""
+
+    def __init__(self) -> None:
+        self.pending: dict[str, tuple[float, Callable[[], Awaitable[None]]]] = {}
+        self.canceled: list[str] = []
+
+    def schedule(
+        self,
+        room_code: RoomCode,
+        *,
+        delay_seconds: float,
+        action: Callable[[], Awaitable[None]],
+    ) -> None:
+        # replacement semantics: the freshest all-ready moment owns the deadline
+        self.pending[room_code.value] = (delay_seconds, action)
+
+    def cancel(self, room_code: RoomCode) -> None:
+        if self.pending.pop(room_code.value, None) is not None:
+            self.canceled.append(room_code.value)
 
 
 class FakeTokenService:

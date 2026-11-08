@@ -151,6 +151,36 @@ class TestRoomReady:
 
         assert raised.value.details["current_state"] == RoomState.FINISHED.value
 
+    def test_all_ready_requires_full_composition(self) -> None:
+        r = _room()
+        alice = r.members[0].player
+        bob = Player(username=Username("bob"))
+
+        assert r.all_ready is False
+
+        r.mark_ready(alice.id, True)
+
+        assert r.all_ready is False  # full? no: 1/2
+
+        r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
+
+        assert r.all_ready is False  # everyone ready? no: bob is not
+
+        r.mark_ready(bob.id, True)
+
+        assert r.all_ready is True
+
+    def test_member_ready_reads_member_and_none_for_stranger(self) -> None:
+        r = _room()
+        alice = r.members[0].player
+
+        assert r.member_ready(alice.id) is False
+        assert r.member_ready(PlayerId.generate()) is None
+
+        r.mark_ready(alice.id, True)
+
+        assert r.member_ready(alice.id) is True
+
 
 class TestRoomAddPlayer:
     def test_add_player_joins_not_ready(self) -> None:
