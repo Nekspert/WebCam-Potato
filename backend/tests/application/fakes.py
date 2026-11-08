@@ -1,12 +1,13 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.application.dto.commands import FinishMatchCommand
 from app.application.dto.read_models import PlayerRecord
 from app.application.dto.read_models.room_player_record import RoomPlayerRecord
 from app.application.dto.read_models.room_record import RoomRecord
 from app.application.dto.realtime import RealtimeEvent, RoomCloseReason
+from app.application.ports import ConnectionRef
 from app.domain.entities import Match, Player, Room
 from app.domain.value_objects import PlayerId, RoomCode, Username
 
@@ -122,6 +123,28 @@ class FakeStartScheduler:
         action: Callable[[], Awaitable[None]],
     ) -> None:
         # replacement semantics: the freshest all-ready moment owns the deadline
+        self.pending[room_code.value] = (delay_seconds, action)
+
+    def cancel(self, room_code: RoomCode) -> None:
+        if self.pending.pop(room_code.value, None) is not None:
+            self.canceled.append(room_code.value)
+
+
+class FakeGraceScheduler:
+    """In-memory disconnect-grace registry: pending deadline per room (fake)."""
+
+    def __init__(self) -> None:
+        self.pending: dict[str, tuple[float, Callable[[], Awaitable[None]]]] = {}
+        self.canceled: list[str] = []
+
+    def schedule(
+        self,
+        room_code: RoomCode,
+        *,
+        delay_seconds: float,
+        action: Callable[[], Awaitable[None]],
+    ) -> None:
+        # replacement semantics: the freshest disconnect owns the grace window
         self.pending[room_code.value] = (delay_seconds, action)
 
     def cancel(self, room_code: RoomCode) -> None:
@@ -278,6 +301,57 @@ class FakeRealtimeGateway:
         if self.broadcast_error is not None:
             raise self.broadcast_error
         self.broadcasts.append((room_code, event))
+
+
+class FakeConnectionRegistry:
+    """In-memory (room, player) → connection-slot map (fake port)."""
+
+    def __init__(self) -> None:
+        self.entries: dict[tuple[str, str], tuple[object, datetime]] = {}
+
+    def add(
+        self,
+        room_code: RoomCode,
+        player_id: PlayerId,
+        connection: object,
+        *,
+        now: datetime,
+    ) -> object | None:
+        key = (room_code.value, player_id.value)
+        slot = self.entries.get(key)
+        handle = slot[0] if slot is not None else None
+        self.entries[key] = (connection, now)
+        return handle
+
+    def remove(self, room_code: RoomCode, player_id: PlayerId) -> object | None:
+        slot = self.entries.pop((room_code.value, player_id.value), None)
+        return slot[0] if slot is not None else None
+
+    def touch(self, room_code: RoomCode, player_id: PlayerId, *, now: datetime) -> bool:
+        slot = self.entries.get((room_code.value, player_id.value))
+        if slot is None:
+            return False
+        self.entries[(room_code.value, player_id.value)] = (slot[0], now)
+        return True
+
+    def find_idle(self, *, now: datetime, timeout_sec: float) -> list[ConnectionRef]:
+        cutoff = now - timedelta(seconds=timeout_sec)
+        return [
+            ConnectionRef(
+                room_code=RoomCode(room_key), player_id=PlayerId(player_key), handle=handle
+            )
+            for (room_key, player_key), (handle, last_seen) in self.entries.items()
+            if last_seen <= cutoff
+        ]
+
+    def list_room(self, room_code: RoomCode) -> list[ConnectionRef]:
+        return [
+            ConnectionRef(
+                room_code=RoomCode(room_key), player_id=PlayerId(player_key), handle=handle
+            )
+            for (room_key, player_key), (handle, _seen) in self.entries.items()
+            if room_key == room_code.value
+        ]
 
 
 class StubFinishMatchUseCase:

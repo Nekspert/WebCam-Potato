@@ -12,6 +12,7 @@ from app.application.use_cases import (
     FinishMatchUseCase,
     GetCurrentPlayerUseCase,
     GetRoomUseCase,
+    HandleDisconnectUseCase,
     RunMatchLoopUseCase,
     SetReadyUseCase,
     StartMatchUseCase,
@@ -22,6 +23,8 @@ from app.domain.value_objects import PlayerId, RoomCode, Username
 from tests.application.fakes import (
     FakeClock,
     FakeCodeGenerator,
+    FakeConnectionRegistry,
+    FakeGraceScheduler,
     FakeMatchRepository,
     FakeMatchStore,
     FakePlayerRepository,
@@ -313,6 +316,39 @@ def match_loop_use_case(
         _clock=clock,
         _realtime_gateway=realtime_gateway,
         _finish_match=finish_match_use_case,
+    )
+
+
+@pytest.fixture()
+def connection_registry() -> FakeConnectionRegistry:
+    return FakeConnectionRegistry()
+
+
+@pytest.fixture()
+def grace_scheduler() -> FakeGraceScheduler:
+    return FakeGraceScheduler()
+
+
+@pytest.fixture()
+def handle_disconnect_use_case(
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    grace_scheduler: FakeGraceScheduler,
+    start_scheduler: FakeStartScheduler,
+    clock: FakeClock,
+    realtime_gateway: FakeRealtimeGateway,
+    finish_match_use_case: FinishMatchUseCase,
+    match_rules: GameRulesConfig,
+) -> HandleDisconnectUseCase:
+    return HandleDisconnectUseCase(
+        _rooms=room_repository,
+        _connections=connection_registry,
+        _grace=grace_scheduler,
+        _autostart=start_scheduler,
+        _clock=clock,
+        _realtime_gateway=realtime_gateway,
+        _finish_match=finish_match_use_case,
+        _rules=match_rules,
     )
 
 

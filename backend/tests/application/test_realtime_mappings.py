@@ -9,6 +9,8 @@ from app.application.dto.realtime.mappings import (
     game_state,
     goal_scored,
     match_finished,
+    player_disconnected,
+    player_left,
     ready_changed,
     respawn,
 )
@@ -230,3 +232,26 @@ def test_respawn_payload_has_exact_contract_key_set() -> None:
     assert set(event.data.keys()) == {"potato", "delay_ms"}
     assert event.data["potato"] == {"x": 0.5, "y": 0.42}
     assert event.data["delay_ms"] == 800
+
+
+def test_player_left_payload_has_exact_contract_key_set() -> None:
+    alice = _room_with_two_players().players[0]
+
+    event = player_left(alice.id, "timeout")
+
+    assert event.type == RealtimeEventType.PLAYER_LEFT
+    assert set(event.data.keys()) == {"player_id", "reason"}
+    assert event.data["player_id"] == alice.id.value
+    assert event.data["reason"] == "timeout"
+
+
+def test_player_disconnected_payload_has_exact_contract_key_set() -> None:
+    alice = _room_with_two_players().players[0]
+
+    event = player_disconnected(alice.id, "left", 10)
+
+    assert event.type == RealtimeEventType.PLAYER_DISCONNECTED
+    assert set(event.data.keys()) == {"player_id", "reason", "grace_sec"}
+    assert event.data["player_id"] == alice.id.value
+    assert event.data["reason"] == "left"
+    assert event.data["grace_sec"] == 10

@@ -327,3 +327,18 @@ class TestRoomLifecycle:
         assert self.r.is_running is True
         assert self.r.current_match_id is not None
         assert self.r.player_count == 2
+
+    def test_remove_member_by_id(self) -> None:
+        alice = self.r.members[0].player
+        bob = Player(username=Username("bob"))
+        self.r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
+
+        self.r.remove_member(bob.id)
+
+        assert self.r.player_count == 1
+        assert self.r.members[0].player == alice
+        assert self.r.is_waiting is True
+
+    def test_remove_member_rejects_stranger(self) -> None:
+        with pytest.raises(NotInRoomError):
+            self.r.remove_member(PlayerId.generate())

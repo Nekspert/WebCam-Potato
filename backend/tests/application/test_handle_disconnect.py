@@ -1,0 +1,480 @@
+import datetime as dt
+
+import pytest
+
+from app.application.dto.commands import HandleDisconnectCommand
+from app.application.dto.read_models import PlayerRecord
+from app.application.dto.realtime import RealtimeEventType, RoomCloseReason
+from app.application.exceptions import RoomNotFoundError
+from app.application.use_cases import HandleDisconnectUseCase
+from app.core.config import GameRulesConfig
+from app.domain.entities import Player, Room
+from app.domain.enums import AvatarMode, FinishReason
+from app.domain.exceptions import InvalidPlayerIdError, InvalidRoomCodeError
+from app.domain.value_objects import PlayerId, Username
+from tests.application.fakes import (
+    FakeClock,
+    FakeConnectionRegistry,
+    FakeGraceScheduler,
+    FakeMatchRepository,
+    FakeMatchStore,
+    FakePlayerRepository,
+    FakeRealtimeGateway,
+    FakeRoomRepository,
+    FakeStartScheduler,
+)
+
+pytestmark = pytest.mark.unit
+
+NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+TTL = dt.timedelta(minutes=6)
+
+
+async def _pending_action() -> None:
+    return None
+
+
+def _room(*, ready: bool = False, players: int = 2) -> Room:
+    """Alice (webcam, host) vs Bob (avatar) joined; nobody ready unless asked."""
+    room = Room.create(
+        Player(username=Username("alice")),
+        avatar_mode=AvatarMode.WEBCAM,
+        ttl=TTL,
+        created_at=NOW,
+    )
+    if players > 1:
+        room.add_player(Player(username=Username("bob")), avatar_mode=AvatarMode.AVATAR)
+    if ready:
+        for player in room.players:
+            room.mark_ready(player.id, True)
+    return room
+
+
+def _command(
+    room: Room, player_id: str, *, reason: str = "left"
+) -> HandleDisconnectCommand:
+    return HandleDisconnectCommand(
+        room_code=str(room.code), player_id=player_id, reason=reason
+    )
+
+
+def _connect(registry: FakeConnectionRegistry, room: Room) -> None:
+    """Every member holds a live connection slot."""
+    for player in room.players:
+        registry.add(room.code, player.id, object(), now=NOW)
+
+
+def _frame_types(realtime_gateway: FakeRealtimeGateway) -> list[RealtimeEventType]:
+    return [event.type for _code, event in realtime_gateway.broadcasts]
+
+
+def _last_payload(realtime_gateway: FakeRealtimeGateway) -> dict:
+    return realtime_gateway.broadcasts[-1][1].data
+
+
+@pytest.fixture()
+def joined_room(room_repository: FakeRoomRepository) -> Room:
+    """Waiting room with both players joined, nobody ready yet."""
+    room = _room()
+    room_repository.seed_aggregate(room)
+    return room
+
+
+@pytest.fixture()
+def running_room(
+    room_repository: FakeRoomRepository,
+    match_rules: GameRulesConfig,
+    match_store: FakeMatchStore,
+    player_repository: FakePlayerRepository,
+) -> Room:
+    """Running match for a fully ready room; players seeded for stats."""
+    room = _room(ready=True)
+    room_repository.seed_aggregate(room)
+    match = room.start_match(now=NOW)
+    match.start(match_rules, now=NOW)
+    match_store.put(match)
+    for player in room.players:
+        player_repository.seed(
+            PlayerRecord(
+                player_id=player.id,
+                username=player.username,
+                wins=0,
+                losses=0,
+                matches_played=0,
+                created_at=NOW,
+            )
+        )
+    return room
+
+
+@pytest.mark.asyncio
+async def test_waiting_disconnect_removes_member_and_broadcasts_player_left(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    joined_room: Room,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    realtime_gateway: FakeRealtimeGateway,
+    grace_scheduler: FakeGraceScheduler,
+    start_scheduler: FakeStartScheduler,
+) -> None:
+    alice, bob = joined_room.players
+    _connect(connection_registry, joined_room)
+
+    await handle_disconnect_use_case.execute(_command(joined_room, alice.id.value))
+
+    assert len(room_repository.saved_rooms) == 1
+    saved = room_repository.saved_rooms[0]
+    assert saved.member_ready(alice.id) is None  # alice is gone
+    assert saved.member_ready(bob.id) is False  # bob stays in the roster
+
+    assert _frame_types(realtime_gateway) == [RealtimeEventType.PLAYER_LEFT]
+    (code, event) = realtime_gateway.broadcasts[0]
+    assert code == joined_room.code
+    assert set(event.data.keys()) == {"player_id", "reason"}
+    assert event.data["player_id"] == alice.id.value
+    assert event.data["reason"] == "left"
+
+    assert [ref.player_id for ref in connection_registry.list_room(joined_room.code)] == [
+        bob.id
+    ]
+    assert grace_scheduler.pending == {}
+    assert start_scheduler.canceled == []
+    assert room_repository.deleted == []
+    assert realtime_gateway.closed_rooms == []
+
+
+@pytest.mark.asyncio
+async def test_waiting_disconnect_cancels_pending_autostart_deadline(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    joined_room: Room,
+    connection_registry: FakeConnectionRegistry,
+    start_scheduler: FakeStartScheduler,
+) -> None:
+    alice, _bob = joined_room.players
+    _connect(connection_registry, joined_room)
+    # the all-ready moment had already scheduled an autostart deadline
+    start_scheduler.pending[str(joined_room.code)] = (1.0, _pending_action)
+
+    await handle_disconnect_use_case.execute(_command(joined_room, alice.id.value))
+
+    assert start_scheduler.pending == {}
+    assert start_scheduler.canceled == [str(joined_room.code)]
+
+
+@pytest.mark.asyncio
+async def test_waiting_room_survives_when_a_member_leaves(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    joined_room: Room,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    realtime_gateway: FakeRealtimeGateway,
+) -> None:
+    _alice, bob = joined_room.players
+    _connect(connection_registry, joined_room)
+
+    await handle_disconnect_use_case.execute(_command(joined_room, bob.id.value))
+
+    # KC-R4: a disconnect never deletes the room — TTL sweeps waiting rooms
+    assert room_repository.deleted == []
+    assert realtime_gateway.closed_rooms == []
+    assert room_repository.room_aggregates[str(joined_room.code)] is joined_room
+
+
+@pytest.mark.asyncio
+async def test_waiting_room_survives_when_the_last_member_leaves(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    realtime_gateway: FakeRealtimeGateway,
+) -> None:
+    solo = _room(players=1)
+    room_repository.seed_aggregate(solo)
+    _connect(connection_registry, solo)
+
+    await handle_disconnect_use_case.execute(_command(solo, solo.players[0].id.value))
+
+    assert solo.player_count == 0
+    assert room_repository.deleted == []
+    assert realtime_gateway.closed_rooms == []
+
+
+@pytest.mark.asyncio
+async def test_stranger_disconnect_is_a_silent_no_op(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    joined_room: Room,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    realtime_gateway: FakeRealtimeGateway,
+) -> None:
+    _connect(connection_registry, joined_room)
+
+    await handle_disconnect_use_case.execute(
+        _command(joined_room, PlayerId.generate().value)
+    )
+
+    assert realtime_gateway.broadcasts == []
+    assert room_repository.saved_rooms == []
+    assert len(connection_registry.entries) == 2
+
+
+@pytest.mark.asyncio
+async def test_duplicate_disconnect_is_a_silent_no_op(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    joined_room: Room,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    realtime_gateway: FakeRealtimeGateway,
+) -> None:
+    alice, _bob = joined_room.players
+    _connect(connection_registry, joined_room)
+
+    await handle_disconnect_use_case.execute(_command(joined_room, alice.id.value))
+    await handle_disconnect_use_case.execute(_command(joined_room, alice.id.value))
+
+    assert _frame_types(realtime_gateway) == [RealtimeEventType.PLAYER_LEFT]
+    assert len(room_repository.saved_rooms) == 1
+
+
+@pytest.mark.asyncio
+async def test_running_disconnect_broadcasts_and_schedules_grace(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    running_room: Room,
+    match_rules: GameRulesConfig,
+    match_store: FakeMatchStore,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    realtime_gateway: FakeRealtimeGateway,
+    grace_scheduler: FakeGraceScheduler,
+) -> None:
+    alice, _bob = running_room.players
+    _connect(connection_registry, running_room)
+
+    await handle_disconnect_use_case.execute(_command(running_room, alice.id.value))
+
+    assert _frame_types(realtime_gateway) == [RealtimeEventType.PLAYER_DISCONNECTED]
+    (code, event) = realtime_gateway.broadcasts[0]
+    assert code == running_room.code
+    assert set(event.data.keys()) == {"player_id", "reason", "grace_sec"}
+    assert event.data["player_id"] == alice.id.value
+    assert event.data["reason"] == "left"
+    assert event.data["grace_sec"] == match_rules.grace_reconnect
+
+    (delay, action) = grace_scheduler.pending[str(running_room.code)]
+    assert delay == float(match_rules.grace_reconnect)
+    assert callable(action)
+
+    assert match_store.get(running_room.code) is not None  # not finalized yet
+    assert room_repository.saved_rooms == []
+    assert room_repository.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_grace_deadline_fires_forfeit(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    running_room: Room,
+    match_store: FakeMatchStore,
+    match_repository: FakeMatchRepository,
+    player_repository: FakePlayerRepository,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    realtime_gateway: FakeRealtimeGateway,
+    grace_scheduler: FakeGraceScheduler,
+) -> None:
+    alice_id, bob_id = (p.id for p in running_room.players)
+    _connect(connection_registry, running_room)
+    await handle_disconnect_use_case.execute(_command(running_room, alice_id.value))
+    (_delay, action) = grace_scheduler.pending[str(running_room.code)]
+
+    await action()
+
+    match = match_repository.saved[0]
+    assert match.finish_reason is FinishReason.FORFEIT
+    assert match_store.get(running_room.code) is None  # claimed by the forfeit
+    assert player_repository.stats_calls == [(bob_id, 1, 0), (alice_id, 0, 1)]
+
+    assert _frame_types(realtime_gateway) == [
+        RealtimeEventType.PLAYER_DISCONNECTED,
+        RealtimeEventType.MATCH_FINISHED,
+    ]
+    payload = _last_payload(realtime_gateway)
+    assert payload["reason"] == "forfeit"
+    assert payload["winner_id"] == bob_id.value
+    assert payload["draw"] is False
+
+    # the room record survives the forfeit (open contract: final-state sweep)
+    assert room_repository.deleted == []
+    assert realtime_gateway.closed_rooms == []
+
+
+@pytest.mark.asyncio
+async def test_grace_refuses_forfeit_when_leaver_reregistered(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    running_room: Room,
+    match_store: FakeMatchStore,
+    match_repository: FakeMatchRepository,
+    player_repository: FakePlayerRepository,
+    connection_registry: FakeConnectionRegistry,
+    realtime_gateway: FakeRealtimeGateway,
+    grace_scheduler: FakeGraceScheduler,
+) -> None:
+    alice, _bob = running_room.players
+    _connect(connection_registry, running_room)
+    await handle_disconnect_use_case.execute(_command(running_room, alice.id.value))
+    (_delay, action) = grace_scheduler.pending[str(running_room.code)]
+
+    # the player re-registered within the grace window (KC-D3 reconnect)
+    connection_registry.add(running_room.code, alice.id, object(), now=NOW)
+
+    await action()
+
+    assert _frame_types(realtime_gateway) == [RealtimeEventType.PLAYER_DISCONNECTED]
+    assert match_store.get(running_room.code) is not None  # the match goes on
+    assert match_repository.saved == []
+    assert player_repository.stats_calls == []
+
+
+@pytest.mark.asyncio
+async def test_stale_grace_deadline_after_finalized_match_is_silent(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    running_room: Room,
+    match_store: FakeMatchStore,
+    match_repository: FakeMatchRepository,
+    player_repository: FakePlayerRepository,
+    connection_registry: FakeConnectionRegistry,
+    realtime_gateway: FakeRealtimeGateway,
+    grace_scheduler: FakeGraceScheduler,
+) -> None:
+    alice, _bob = running_room.players
+    _connect(connection_registry, running_room)
+    await handle_disconnect_use_case.execute(_command(running_room, alice.id.value))
+    (_delay, action) = grace_scheduler.pending[str(running_room.code)]
+
+    # the run loop already finalized and claimed the match by timer
+    match = match_store.get(running_room.code)
+    assert match is not None
+    match.finish_by_timer(now=NOW + dt.timedelta(seconds=90))
+    match_store.remove(running_room.code)
+
+    await action()
+
+    # the loser trigger stays silent: no frame, no save, no stats
+    assert _frame_types(realtime_gateway) == [RealtimeEventType.PLAYER_DISCONNECTED]
+    assert match_repository.saved == []
+    assert player_repository.stats_calls == []
+
+
+@pytest.mark.asyncio
+async def test_both_left_finalizes_aborted_and_closes_room(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    running_room: Room,
+    match_store: FakeMatchStore,
+    match_repository: FakeMatchRepository,
+    player_repository: FakePlayerRepository,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    realtime_gateway: FakeRealtimeGateway,
+    grace_scheduler: FakeGraceScheduler,
+) -> None:
+    alice, bob = running_room.players
+    _connect(connection_registry, running_room)
+
+    await handle_disconnect_use_case.execute(_command(running_room, alice.id.value))
+    await handle_disconnect_use_case.execute(_command(running_room, bob.id.value))
+
+    assert _frame_types(realtime_gateway) == [
+        RealtimeEventType.PLAYER_DISCONNECTED,
+        RealtimeEventType.MATCH_FINISHED,
+    ]
+    payload = _last_payload(realtime_gateway)
+    assert payload["reason"] == "aborted"
+    assert payload["winner_id"] is None
+    assert payload["draw"] is False
+
+    # KC-D4: aborted is never persisted, no stats — nobody left to credit
+    assert match_repository.saved == []
+    assert player_repository.stats_calls == []
+    assert match_store.get(running_room.code) is None
+
+    assert room_repository.deleted == [running_room.code]
+    assert [
+        (closed.code, closed.reason) for closed in realtime_gateway.closed_rooms
+    ] == [(running_room.code, RoomCloseReason.SERVER)]
+    assert connection_registry.list_room(running_room.code) == []
+    assert grace_scheduler.pending == {}
+
+
+@pytest.mark.asyncio
+async def test_unknown_room_is_not_found(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    realtime_gateway: FakeRealtimeGateway,
+) -> None:
+    with pytest.raises(RoomNotFoundError):
+        await handle_disconnect_use_case.execute(
+            HandleDisconnectCommand(
+                room_code="A7K2", player_id=PlayerId.generate().value, reason="left"
+            )
+        )
+
+    assert realtime_gateway.broadcasts == []
+
+
+@pytest.mark.asyncio
+async def test_expired_waiting_room_is_not_found(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    joined_room: Room,
+    clock: FakeClock,
+    realtime_gateway: FakeRealtimeGateway,
+) -> None:
+    clock.set(joined_room.expires_at)
+
+    with pytest.raises(RoomNotFoundError) as raised:
+        await handle_disconnect_use_case.execute(
+            _command(joined_room, joined_room.players[0].id.value)
+        )
+
+    assert raised.value.code == "ROOM_NOT_FOUND"
+    assert realtime_gateway.broadcasts == []
+
+
+@pytest.mark.asyncio
+async def test_finished_room_is_not_found(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    room_repository: FakeRoomRepository,
+    realtime_gateway: FakeRealtimeGateway,
+) -> None:
+    room = _room()
+    room.close()
+    room_repository.seed_aggregate(room)
+
+    with pytest.raises(RoomNotFoundError):
+        await handle_disconnect_use_case.execute(
+            _command(room, room.players[0].id.value)
+        )
+
+    assert realtime_gateway.broadcasts == []
+
+
+@pytest.mark.asyncio
+async def test_invalid_command_primitives_are_rejected_before_registry(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+) -> None:
+    with pytest.raises(InvalidRoomCodeError):
+        await handle_disconnect_use_case.execute(
+            HandleDisconnectCommand(
+                room_code="!!!!",
+                player_id=PlayerId.generate().value,
+                reason="left",
+            )
+        )
+
+    with pytest.raises(InvalidPlayerIdError):
+        await handle_disconnect_use_case.execute(
+            HandleDisconnectCommand(
+                room_code="A7K2", player_id="not-a-uuid", reason="left"
+            )
+        )
+
+    assert connection_registry.entries == {}
+    assert room_repository.for_update_lookups == []
