@@ -219,6 +219,19 @@ class Room:
             )
         self.members = [p for p in self.members if p.player.id != player.id]
 
+    def remove_member(self, player_id: PlayerId) -> None:
+        """Remove a member by id (WAITING only); a stranger raises."""
+        member = next(
+            (m for m in self.members if m.player.id == player_id),
+            None,
+        )
+        if member is None:
+            raise NotInRoomError(
+                message="Cannot remove a player who is not in the room",
+                details={"room_code": str(self.code), "player_id": player_id.value},
+            )
+        self.remove_player(member.player)
+
     def __repr__(self) -> str:
         return (
             f"Room(code={self.code}, "

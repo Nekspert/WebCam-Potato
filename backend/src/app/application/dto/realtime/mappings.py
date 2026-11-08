@@ -17,6 +17,28 @@ def ready_changed(player_id: PlayerId, ready: bool) -> RealtimeEvent:
     )
 
 
+def player_left(player_id: PlayerId, reason: str) -> RealtimeEvent:
+    """Serialize ``player_left`` (§2.4): a member removed from a waiting room."""
+
+    return RealtimeEvent(
+        type=RealtimeEventType.PLAYER_LEFT,
+        data={"player_id": player_id.value, "reason": reason},
+    )
+
+
+def player_disconnected(player_id: PlayerId, reason: str, grace_sec: int) -> RealtimeEvent:
+    """Serialize ``player_disconnected`` (§2.4, FR-13): grace window starts."""
+
+    return RealtimeEvent(
+        type=RealtimeEventType.PLAYER_DISCONNECTED,
+        data={
+            "player_id": player_id.value,
+            "reason": reason,
+            "grace_sec": grace_sec,
+        },
+    )
+
+
 def game_started(match: Match) -> RealtimeEvent:
     """Serialize ``game_started`` (§2.5): match metadata + authoritative layout."""
 

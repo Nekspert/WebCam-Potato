@@ -33,7 +33,7 @@
 | `RunMatchLoopUseCase`      | тик 60 Гц                       | FR-06…FR-09, NFR-01   | §2.6       | KC-SC1…SC4, KC-SYNC1, KC-SYNC2    | реализован, тесты есть; один проход по снапшоту `match_store.list`, темп — lifespan                  |
 | `FinishMatchUseCase`       | истёк таймер / forfeit / abort  | FR-10, FR-11          | §2.7       | KC-SC3, KC-D1, KC-D4              | реализован, тесты есть; идемпотентный claim через `MatchStore.remove`, aborted не сохраняется        |
 | `ExpireIdleRoomsUseCase`   | TTL `waiting`-комнаты (фоновый) | — (нужен §1.4/KC-R6)  | §1.4       | KC-R6                             | план                                                                                                 |
-| `HandleDisconnectUseCase`  | WS-close / idle-timeout         | FR-13                 | §2.4       | KC-D1, KC-D4                      | план                                                                                                 |
+| `HandleDisconnectUseCase`  | WS-close / idle-timeout         | FR-13                 | §2.4       | KC-D1, KC-D4                      | реализован, тесты есть; waiting → снос участника + `player_left`, running → `player_disconnected` + grace-дедлайн, оба ушли → `aborted` + close(`server`)             |
 | `HandleReconnectUseCase`   | reconnect в окне grace          | FR-19                 | §2.4       | KC-D3, KC-SYNC1                   | план                                                                                                 |
 
 **Статус** — на момент коммита docs: `реализован` — код и тесты есть; `WIP` — файл есть, поведение неполное; `план` — кода нет. `план` не означает «нет требования»: это очередь реализации, а не вычеркнутая функциональность.
@@ -160,7 +160,7 @@
 | `RunMatchLoopUseCase`      | `match_store.list`, `clock.now`, `realtime_gateway.broadcast` (+ `FinishMatchUseCase` — финализация по `timer`)                                                                                             | реализован, тесты есть                                                                    |
 | `FinishMatchUseCase`       | `match_store.get/remove`, `match_repository.save`, `player_repository.find_by_id/update_stats`, `realtime_gateway.broadcast`, `clock.now`                                                                   | реализован, тесты есть; `find_by_id` — свежие записи для payload §2.7                     |
 | `ExpireIdleRoomsUseCase`   | `room_repository.find_expired(now)/delete`, `realtime_gateway.close_room`, `clock.now`                                                                                                                      | план; нужен `room_sweep_interval`                                                         |
-| `HandleDisconnectUseCase`  | `connection_registry.remove`, `room_repository.find_by_code/save`, `realtime_gateway.broadcast`, `clock.now` (+ `FinishMatchUseCase`)                                                                       | план                                                                                      |
+| `HandleDisconnectUseCase`  | `connection_registry.remove/list_room`, `room_repository.find_by_code_for_update/delete/save`, `realtime_gateway.broadcast/close_room`, `clock.now` (TTL), `grace_scheduler.schedule/cancel`, `start_scheduler.cancel` (+ `FinishMatchUseCase`)                                | реализован, тесты есть                                                                    |
 | `HandleReconnectUseCase`   | `connection_registry.add`, `room_repository.find_by_code`, `match_store.get`, `realtime_gateway.send_to`, `clock.now`                                                                                       | план                                                                                      |
 
 ### 5.1 Каталог портов и статус
@@ -190,7 +190,8 @@
 | `match_store`            | `match_store.py`       | реестр живых матчей                   | `StartMatch`, `RunMatchLoop`, `ProcessCursorMove`, `FinishMatch`, `HandleReconnect`                                                                         | порт реализован; in-memory адаптер — план            |
 | `realtime_gateway`       | `realtime_gateway.py`  | исходящие WS-кадры и закрытие сокетов | `DeleteRoom`, `JoinRoom`, `SetReady`, `LeaveRoom`, `RelayWebRtc`, `StartMatch`, `RunMatchLoop`, `FinishMatch`, `ExpireIdleRooms`, `Disconnect`, `Reconnect` | порт реализован; адаптер — план; дизайн — §5.3       |
 | `start_scheduler`        | `start_scheduler.py`   | дедлайн автостарта: отложенный старт  | `SetReady` (KC-S1/S2); адаптер — `asyncio.create_task` в инфраструктуре                                                                                     | порт реализован; asyncio-адаптер — план              |
-| `connection_registry`    | —                      | живые соединения и `last_seen`        | `Heartbeat`, `Disconnect`, `Reconnect`; адаптер gateway                                                                                                     | план; файла нет                                      |
+| `grace_scheduler`        | `grace_scheduler.py`   | дедлайн grace дисконнекта: отложенный forfeit | `HandleDisconnect` (KC-D1/D4); адаптер — `asyncio.create_task` в инфраструктуре                                                                      | порт реализован; asyncio-адаптер — план              |
+| `connection_registry`    | `connection_registry.py` | живые соединения и `last_seen`      | `Heartbeat`, `Disconnect`, `Reconnect`; адаптер gateway                                                                                                     | порт реализован; адаптер — план                      |
 
 #### `Clock`
 
@@ -307,7 +308,7 @@ Precondition: `match.is_ended` (`timer`/`forfeit`, включая ничью). `
 | `find_idle(*, now, timeout_sec)`                | `list[ConnectionRef]`                                                     | нет              |
 | `list_room(room_code)`                          | `list[ConnectionRef]`                                                     | нет; технические |
 
-`ConnectionHandle`/`ConnectionRef` — непрозрачные для application типы: `ConnectionRef` содержит `room_code`, `player_id` и handle, конкретный `WebSocket` знает только адаптер. `add` возвращает вытесненное соединение, чтобы presentation закрыл старый сокет, а не держал два на одного игрока. `last_seen` обновляется на **любой** входящий кадр, а не только на `ping`. Реестр не отправляет кадры и не закрывает сокеты: это делает `realtime_gateway`; `find_idle` лишь возвращает кандидатов, а `HandleHeartbeatUseCase` решает, кого закрывать с `CloseReason.IDLE` (`4001`).
+Порт реализован (`ports/connection_registry.py`, там же `ConnectionRef`). `ConnectionHandle`/`ConnectionRef` — непрозрачные для application типы: `ConnectionRef` содержит `room_code`, `player_id` и handle, конкретный `WebSocket` знает только адаптер. `add` возвращает вытесненное соединение, чтобы presentation закрыл старый сокет, а не держал два на одного игрока. `last_seen` обновляется на **любой** входящий кадр, а не только на `ping`. Реестр не отправляет кадры и не закрывает сокеты: это делает `realtime_gateway`; `find_idle` лишь возвращает кандидатов, а `HandleHeartbeatUseCase` решает, кого закрывать с `CloseReason.IDLE` (`4001`).
 
 #### `StartScheduler`
 
@@ -317,6 +318,15 @@ Precondition: `match.is_ended` (`timer`/`forfeit`, включая ничью). `
 | `cancel(room_code)`                                           | `None`     | нет; no-op, если дедлайна нет                                             |
 
 Отложенный вызов StartMatch (KC-S1: после двух `ready` стартует через `autostart` секунд). `sync`-методы: в порту нет I/O, только управление задачами; сам таймер/`asyncio.create_task` принадлежит адаптеру в infrastructure, а не use case. `schedule` замещает: самое свежее «состав готов» владеет дедлайном, поэтому дубли-кадры и повторные готовности не сбрасывают отсчёт бессмысленно (плюс `SetReadyUseCase` режет дубли до планирования). `cancel` — на любой не-готовый переход (KC-S2). Фаер вызывает `StartMatchUseCase`; протухший дедлайн (состав изменился, комната удалена/истекла) молчит: `SetReadyUseCase._fire_deadline` глотает `InvalidRoomStateError`/`RoomNotFoundError` — «проигравший триггер молчит».
+
+#### `GraceScheduler`
+
+| Метод                                           | Возвращает | Ошибки                                                       |
+|--------------------------------------------------|------------|--------------------------------------------------------------|
+| `schedule(room_code, *, delay_seconds, action)` | `None`     | нет; **замещает** текущий grace-дедлайн комнаты              |
+| `cancel(room_code)`                             | `None`     | нет; no-op, если дедлайна нет                                |
+
+Отложенный forfeit (KC-D1: соперник получил `player_disconnected`, не вернулся за `grace_reconnect` секунд → `FinishMatchUseCase(reason="forfeit", player_id=ушедший)`). Sync-методы, таймер — в адаптере (та же доктрина, что `StartScheduler`); замещение — самый свежий дисконнект владеет отсчётом. Фаер перепроверяет `connection_registry.list_room`: переподключившийся (KC-D3) не форфейтится; протухший дедлайн (матч уже финализирован другим триггером) молчит. `HandleReconnectUseCase` (план) обязан звать `cancel` при возврате.
 
 **Неочевидные связи портов:**
 
@@ -414,3 +424,6 @@ Precondition: `match.is_ended` (`timer`/`forfeit`, включая ничью). `
 - `DeleteRoomUseCase` и `LeaveRoomUseCase` (план) обязаны отменять свой pending автостарт-дедлайн через `start_scheduler.cancel(room_code)`; до появления — не падает: фаер протухшего дедлайна заглатывает `RoomNotFoundError`/`InvalidRoomStateError` как no-op (см. `#### StartScheduler`).
 - `RoomRepository.save`: адаптер PostgreSQL обязан держать optimistic lock (`version`) — два параллельных перехода (ready/join в полную комнату) не должны пройти оба.
 - Атомарность `FinishMatch` (save + stats): см. `#### MatchRepository` — единый адаптерный метод или UoW, когда появится второй атомарный сценарий.
+- `HandleReconnectUseCase` (план) обязан отменять pending grace-дедлайн через `grace_scheduler.cancel(room_code)` при возврате игрока; до появления — не падает: фаер перепроверяет `connection_registry.list_room` и отказывается форфейтировать переподключившегося (KC-D3).
+- Пустые `waiting`-комнаты (все участники отвалились) не закрываются дисконнектом мгновенно (KC-R4: «комната живёт до TTL»): их добирает TTL `ExpireIdleRoomsUseCase`.
+- Комната после штатного финала матча (`timer`/`forfeit`) остаётся записью `RUNNING`: переход в `FINISHED` или удаление — открытый контракт (кандидаты: вызов `room_repository` из wiring FinishMatch или фоновый sweeper).
