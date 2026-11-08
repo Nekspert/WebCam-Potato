@@ -12,6 +12,7 @@ from app.application.use_cases import (
     FinishMatchUseCase,
     GetCurrentPlayerUseCase,
     GetRoomUseCase,
+    RunMatchLoopUseCase,
     SetReadyUseCase,
     StartMatchUseCase,
 )
@@ -297,6 +298,21 @@ def set_ready_use_case(
         _scheduler=start_scheduler,
         _start_match=start_match_use_case,
         _rules=match_rules,
+    )
+
+
+@pytest.fixture()
+def match_loop_use_case(
+    match_store: FakeMatchStore,
+    clock: FakeClock,
+    realtime_gateway: FakeRealtimeGateway,
+    finish_match_use_case: FinishMatchUseCase,
+) -> RunMatchLoopUseCase:
+    return RunMatchLoopUseCase(
+        _match_store=match_store,
+        _clock=clock,
+        _realtime_gateway=realtime_gateway,
+        _finish_match=finish_match_use_case,
     )
 
 

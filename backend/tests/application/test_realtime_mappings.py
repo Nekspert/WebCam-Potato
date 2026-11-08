@@ -6,14 +6,18 @@ from app.application.dto.read_models import PlayerRecord
 from app.application.dto.realtime import RealtimeEventType
 from app.application.dto.realtime.mappings import (
     game_started,
+    game_state,
+    goal_scored,
     match_finished,
     ready_changed,
+    respawn,
 )
 from app.core.config import GameRulesConfig
 from app.domain.entities import Match, Player, Room
 from app.domain.enums import AvatarMode
+from app.domain.events import GoalScored, Respawn
 from app.domain.exceptions import InvalidRoomStateError
-from app.domain.value_objects import PlayerId, Username
+from app.domain.value_objects import PlayerId, Position, Username
 
 pytestmark = pytest.mark.unit
 
@@ -172,3 +176,57 @@ def test_ready_changed_payload_is_exact_contract_pair() -> None:
     assert set(event.data.keys()) == {"player_id", "ready"}
     assert event.data["player_id"] == alice.id.value
     assert event.data["ready"] is True
+
+
+def test_game_state_payload_is_the_exact_contract_snapshot() -> None:
+    match = _started_match()
+
+    event = game_state(match)
+
+    assert event.type == RealtimeEventType.GAME_STATE
+    assert set(event.data.keys()) == {
+        "seq",
+        "t",
+        "players",
+        "potato",
+        "score",
+        "remaining_sec",
+    }
+    assert event.data == match.to_game_state()
+
+
+def test_game_state_rejects_unstarted_match() -> None:
+    match = Match.create_from_room(_room_with_two_players(), now=NOW)
+
+    with pytest.raises(InvalidRoomStateError):
+        game_state(match)
+
+
+def test_goal_scored_payload_has_exact_contract_key_set() -> None:
+    match = _started_match()
+    alice, bob = match.player_ids
+
+    event = goal_scored(
+        GoalScored(scored_by=bob, conceded_by=alice, score={alice: 1, bob: 0})
+    )
+
+    assert event.type == RealtimeEventType.GOAL_SCORED
+    assert set(event.data.keys()) == {
+        "scored_by",
+        "conceded_by",
+        "score",
+        "potato_owner_reset",
+    }
+    assert event.data["scored_by"] == bob.value
+    assert event.data["conceded_by"] == alice.value
+    assert set(event.data["score"].keys()) == {alice.value, bob.value}  # str keys
+    assert event.data["potato_owner_reset"] is True
+
+
+def test_respawn_payload_has_exact_contract_key_set() -> None:
+    event = respawn(Respawn(potato=Position(0.5, 0.42), delay_ms=800))
+
+    assert event.type == RealtimeEventType.RESPAWN
+    assert set(event.data.keys()) == {"potato", "delay_ms"}
+    assert event.data["potato"] == {"x": 0.5, "y": 0.42}
+    assert event.data["delay_ms"] == 800
