@@ -19,6 +19,7 @@ __pycache__/
 .coverage
 coverage.xml
 htmlcov/
+pytest-of-user/
 
 # ── Node / frontend ─────────────────────────────────────────────────────────
 node_modules/
