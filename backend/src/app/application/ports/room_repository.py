@@ -13,12 +13,21 @@ class RoomRepository(Protocol):
     On conflict it persists nothing and raises ``RoomCodeConflictError`` or
     ``ActiveRoomConflictError``; the adapter translates database constraint
     violations into those errors.
+
+    ``find_by_code_for_update`` hands out the mutable ``Room`` aggregate for
+    state transitions (ready, start); ``find_by_code`` returns the frozen
+    ``RoomRecord`` read model. ``save`` persists an aggregate mutated through
+    those transitions.
     """
 
     async def find_by_code(self, code: RoomCode) -> RoomRecord | None: ...
 
+    async def find_by_code_for_update(self, code: RoomCode) -> Room | None: ...
+
     async def find_active_by_player(self, player_id: PlayerId) -> RoomRecord | None: ...
 
     async def create(self, room: Room) -> RoomRecord: ...
+
+    async def save(self, room: Room) -> RoomRecord: ...
 
     async def delete(self, code: RoomCode) -> None: ...

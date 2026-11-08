@@ -4,6 +4,7 @@ from .delete_room import DeleteRoomUseCase
 from .finish_match import FinishMatchUseCase
 from .get_current_player import GetCurrentPlayerUseCase
 from .get_room import GetRoomUseCase
+from .start_match import StartMatchUseCase
 
 __all__ = [
     "CreateGuestPlayerUseCase",
@@ -12,4 +13,5 @@ __all__ = [
     "FinishMatchUseCase",
     "GetCurrentPlayerUseCase",
     "GetRoomUseCase",
+    "StartMatchUseCase",
 ]

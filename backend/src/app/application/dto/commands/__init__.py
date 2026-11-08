@@ -4,6 +4,7 @@ from .delete_room import DeleteRoomCommand
 from .finish_match import FinishMatchCommand
 from .get_current_player import GetCurrentPlayerQuery
 from .get_room import GetRoomQuery
+from .start_match import StartMatchCommand
 
 __all__ = [
     "CreateGuestPlayerCommand",
@@ -12,4 +13,5 @@ __all__ = [
     "FinishMatchCommand",
     "GetCurrentPlayerQuery",
     "GetRoomQuery",
+    "StartMatchCommand",
 ]

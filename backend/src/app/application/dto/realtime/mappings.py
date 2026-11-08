@@ -7,6 +7,26 @@ from app.domain.exceptions import InvalidRoomStateError
 from app.domain.value_objects import PlayerId
 
 
+def game_started(match: Match) -> RealtimeEvent:
+    """Serialize ``game_started`` (§2.5): match metadata + authoritative layout."""
+
+    if match.rules is None or match.geometry is None:
+        raise InvalidRoomStateError(
+            message="Cannot map game_started for an unstarted match",
+            details={"match_id": match.match_id.value},
+        )
+
+    return RealtimeEvent(
+        type=RealtimeEventType.GAME_STARTED,
+        data={
+            "match_id": match.match_id.value,
+            "duration_sec": match.rules.match_duration,
+            "tick_rate": match.rules.tick_rate,
+            "geometry": match.geometry.to_dict(),
+        },
+    )
+
+
 def match_finished(
     match: Match, records: Mapping[PlayerId, PlayerRecord]
 ) -> RealtimeEvent:
