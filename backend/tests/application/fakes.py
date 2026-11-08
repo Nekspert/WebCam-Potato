@@ -125,9 +125,12 @@ class FakeRoomRepository:
         self.active_room: RoomRecord | None = None
         self.active_lookups: list[PlayerId] = []
         self.room_records: dict[str, RoomRecord] = {}
+        self.room_aggregates: dict[str, Room] = {}
         self.code_lookups: list[RoomCode] = []
+        self.for_update_lookups: list[RoomCode] = []
         self.deleted: list[RoomCode] = []
         self.created: list[Room] = []
+        self.saved_rooms: list[Room] = []
 
     def seed_active(self, record: RoomRecord) -> None:
         self.active_room = record
@@ -135,18 +138,23 @@ class FakeRoomRepository:
     def seed_room(self, record: RoomRecord) -> None:
         self.room_records[record.code.value] = record
 
+    def seed_aggregate(self, room: Room) -> None:
+        self.room_aggregates[room.code.value] = room
+
     async def find_by_code(self, code: RoomCode) -> RoomRecord | None:
         self.code_lookups.append(code)
         return self.room_records.get(code.value)
+
+    async def find_by_code_for_update(self, code: RoomCode) -> Room | None:
+        self.for_update_lookups.append(code)
+        return self.room_aggregates.get(code.value)
 
     async def find_active_by_player(self, player_id: PlayerId) -> RoomRecord | None:
         self.active_lookups.append(player_id)
         return self.active_room
 
-    async def create(self, room: Room) -> RoomRecord:
-        self.created.append(room)
-
-        room_record = RoomRecord(
+    def _to_record(self, room: Room) -> RoomRecord:
+        return RoomRecord(
             code=room.code,
             host_player_id=room.host_player_id,
             status=room.state,
@@ -164,14 +172,29 @@ class FakeRoomRepository:
             expires_at=room.expires_at,
         )
 
+    async def create(self, room: Room) -> RoomRecord:
+        self.created.append(room)
+
+        room_record = self._to_record(room)
         self.room_records[room.code.value] = room_record
+        self.room_aggregates[room.code.value] = room
         self.active_room = room_record
+
+        return room_record
+
+    async def save(self, room: Room) -> RoomRecord:
+        self.saved_rooms.append(room)
+
+        room_record = self._to_record(room)
+        self.room_records[room.code.value] = room_record
+        self.room_aggregates[room.code.value] = room
 
         return room_record
 
     async def delete(self, code: RoomCode) -> None:
         self.deleted.append(code)
         self.room_records.pop(code.value, None)
+        self.room_aggregates.pop(code.value, None)
 
 
 class FakeClock:

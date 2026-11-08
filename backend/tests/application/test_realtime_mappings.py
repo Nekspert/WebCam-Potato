@@ -4,7 +4,7 @@ import pytest
 
 from app.application.dto.read_models import PlayerRecord
 from app.application.dto.realtime import RealtimeEventType
-from app.application.dto.realtime.mappings import match_finished
+from app.application.dto.realtime.mappings import game_started, match_finished
 from app.core.config import GameRulesConfig
 from app.domain.entities import Match, Player, Room
 from app.domain.enums import AvatarMode
@@ -126,3 +126,34 @@ def test_unfinished_match_is_rejected() -> None:
 
     with pytest.raises(InvalidRoomStateError):
         match_finished(match, _records(match, wins=0, losses=0))
+
+
+def test_game_started_payload_has_exact_contract_key_set() -> None:
+    match = _started_match()
+
+    event = game_started(match)
+
+    assert event.type == RealtimeEventType.GAME_STARTED
+    assert set(event.data.keys()) == {
+        "match_id",
+        "duration_sec",
+        "tick_rate",
+        "geometry",
+    }
+
+
+def test_game_started_geometry_matches_match_players() -> None:
+    match = _started_match()
+
+    geometry = game_started(match).data["geometry"]
+
+    assert geometry["players"] == 2
+    sector_ids = [sector["player_id"] for sector in geometry["sectors"]]
+    assert sector_ids == [str(pid) for pid in match.player_ids]
+
+
+def test_game_started_rejects_unstarted_match() -> None:
+    match = Match.create_from_room(_room_with_two_players(), now=NOW)
+
+    with pytest.raises(InvalidRoomStateError):
+        game_started(match)

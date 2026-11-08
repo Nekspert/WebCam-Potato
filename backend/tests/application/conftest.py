@@ -12,6 +12,7 @@ from app.application.use_cases import (
     FinishMatchUseCase,
     GetCurrentPlayerUseCase,
     GetRoomUseCase,
+    StartMatchUseCase,
 )
 from app.core.config import FrontendConfig, GameRulesConfig
 from app.domain.enums import RoomState
@@ -253,6 +254,23 @@ def finish_match_use_case(
         _match_store=match_store,
         _clock=clock,
         _realtime_gateway=realtime_gateway,
+    )
+
+
+@pytest.fixture()
+def start_match_use_case(
+    room_repository: FakeRoomRepository,
+    match_store: FakeMatchStore,
+    clock: FakeClock,
+    realtime_gateway: FakeRealtimeGateway,
+    match_rules: GameRulesConfig,
+) -> StartMatchUseCase:
+    return StartMatchUseCase(
+        _rooms=room_repository,
+        _match_store=match_store,
+        _clock=clock,
+        _realtime_gateway=realtime_gateway,
+        _rules=match_rules,
     )
 
 
