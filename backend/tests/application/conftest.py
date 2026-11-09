@@ -359,6 +359,7 @@ def delete_room(
     clock: FakeClock,
     realtime_gateway: FakeRealtimeGateway,
     finish_match: StubFinishMatchUseCase,
+    start_scheduler: FakeStartScheduler,
 ) -> DeleteRoomUseCase:
     return DeleteRoomUseCase(
         _players=player_repository,
@@ -366,4 +367,5 @@ def delete_room(
         _clock=clock,
         _realtime_gateway=realtime_gateway,
         _finish_match=finish_match,
+        _autostart=start_scheduler,
     )

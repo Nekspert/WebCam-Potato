@@ -3,11 +3,15 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from app.application.dto.commands import FinishMatchCommand
-from app.application.dto.read_models import PlayerRecord
+from app.application.dto.read_models import (
+    LeaderboardEntry,
+    LeaderboardPage,
+    PlayerRecord,
+)
 from app.application.dto.read_models.room_player_record import RoomPlayerRecord
 from app.application.dto.read_models.room_record import RoomRecord
 from app.application.dto.realtime import RealtimeEvent, RoomCloseReason
-from app.application.ports import ConnectionRef
+from app.application.ports import ConnectionRef, RateLimitResult
 from app.domain.entities import Match, Player, Room
 from app.domain.value_objects import PlayerId, RoomCode, Username
 
@@ -276,10 +280,50 @@ class FakeRateLimiter:
     def __init__(self, allowed: bool = True) -> None:
         self.allowed = allowed
         self.calls: list[RateLimitCall] = []
+        self.decisions: list[RateLimitResult] = []
 
     async def check(self, key: str, *, limit: int, window_sec: int) -> bool:
         self.calls.append(RateLimitCall(key=key, limit=limit, window_sec=window_sec))
         return self.allowed
+
+    async def consume(
+        self, key: str, *, limit: int, window_sec: int
+    ) -> RateLimitResult:
+        self.calls.append(RateLimitCall(key=key, limit=limit, window_sec=window_sec))
+        if self.allowed:
+            decision = RateLimitResult(
+                allowed=True, remaining=limit - 1, retry_after_sec=0
+            )
+        else:
+            decision = RateLimitResult(
+                allowed=False, remaining=0, retry_after_sec=window_sec
+            )
+        self.decisions.append(decision)
+        return decision
+
+
+class FakeLeaderboardRepository:
+    """In-memory leaderboard: the adapter owns KC-L1 ordering (fake mirrors it).
+
+    Sort key: ``wins DESC``, ``losses ASC``; ties keep the seed order (the
+    fake stands in for ``created_at ASC``). ``total_override`` simulates a
+    database holding more players than any page can show.
+    """
+
+    def __init__(self) -> None:
+        self.entries: list[LeaderboardEntry] = []
+        self.top_calls: list[int] = []
+        self.total_override: int | None = None
+
+    def seed(self, *entries: LeaderboardEntry) -> None:
+        self.entries.extend(entries)
+
+    async def top(self, *, limit: int) -> LeaderboardPage:
+        self.top_calls.append(limit)
+        ordered = sorted(self.entries, key=lambda entry: (-entry.wins, entry.losses))
+        items = ordered if len(ordered) <= limit else ordered[:limit]
+        total = len(self.entries) if self.total_override is None else self.total_override
+        return LeaderboardPage(items=items, total=total)
 
 
 @dataclass(frozen=True, slots=True)

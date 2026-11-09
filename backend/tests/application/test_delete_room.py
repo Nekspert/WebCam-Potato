@@ -21,10 +21,15 @@ from tests.application.fakes import (
     FakePlayerRepository,
     FakeRealtimeGateway,
     FakeRoomRepository,
+    FakeStartScheduler,
     StubFinishMatchUseCase,
 )
 
 pytestmark = pytest.mark.unit
+
+
+async def _pending_deadline() -> None:
+    return None
 
 
 def _command(
@@ -146,6 +151,61 @@ async def test_host_deletes_waiting_room_and_closes_realtime(
         ClosedRoom(code=waiting_room_record.code, reason=RoomCloseReason.HOST_DELETED)
     ]
     assert finish_match.finished == []
+
+
+@pytest.mark.asyncio
+async def test_waiting_delete_cancels_pending_autostart_deadline(
+    delete_room: DeleteRoomUseCase,
+    existing_player: PlayerRecord,
+    room_repository: FakeRoomRepository,
+    waiting_room_record: RoomRecord,
+    realtime_gateway: FakeRealtimeGateway,
+    start_scheduler: FakeStartScheduler,
+) -> None:
+    room_repository.seed_room(waiting_room_record)
+    # the all-ready moment had already scheduled an autostart deadline
+    start_scheduler.pending[waiting_room_record.code.value] = (
+        1.0,
+        _pending_deadline,
+    )
+
+    await delete_room.execute(
+        _command(existing_player.player_id.value, waiting_room_record.code.value)
+    )
+
+    # §7: the deadline dies with the room, before anything is torn down
+    assert start_scheduler.pending == {}
+    assert start_scheduler.canceled == [waiting_room_record.code.value]
+    assert room_repository.deleted == [waiting_room_record.code]
+
+
+@pytest.mark.asyncio
+async def test_failed_delete_keeps_autostart_deadline_pending(
+    delete_room: DeleteRoomUseCase,
+    player_repository: FakePlayerRepository,
+    room_repository: FakeRoomRepository,
+    waiting_room_record: RoomRecord,
+    make_player_record: Callable[..., PlayerRecord],
+    start_scheduler: FakeStartScheduler,
+) -> None:
+    intruder = make_player_record("guest02")
+    room_repository.seed_room(waiting_room_record)
+    player_repository.seed(intruder)
+    start_scheduler.pending[waiting_room_record.code.value] = (
+        1.0,
+        _pending_deadline,
+    )
+
+    with pytest.raises(ForbiddenError):
+        await delete_room.execute(_command(intruder.player_id.value))
+
+    # cancellation is part of the success path: a failed delete leaves the
+    # deadline alone (its fire would be a no-op anyway — loser trigger silent)
+    assert start_scheduler.pending == {
+        waiting_room_record.code.value: (1.0, _pending_deadline)
+    }
+    assert start_scheduler.canceled == []
+    assert room_repository.deleted == []
 
 
 @pytest.mark.asyncio
