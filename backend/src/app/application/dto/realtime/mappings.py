@@ -2,10 +2,49 @@ from collections.abc import Mapping
 
 from app.application.dto.read_models import PlayerRecord
 from app.application.dto.realtime import RealtimeEvent, RealtimeEventType
-from app.domain.entities import Match
+from app.domain.entities import Match, Room
 from app.domain.events import GoalScored, Respawn
 from app.domain.exceptions import InvalidRoomStateError
-from app.domain.value_objects import PlayerId
+from app.domain.value_objects import PlayerId, RoomMember
+
+
+def _room_member_payload(member: RoomMember) -> dict[str, str]:
+    return {
+        "player_id": member.player.id.value,
+        "username": member.player.username.value,
+        "avatar_mode": member.avatar_mode.value,
+    }
+
+
+def room_joined(room: Room, player_id: PlayerId) -> RealtimeEvent:
+    """Serialize ``room_joined`` (§2.4): the joiner's own view of the lobby."""
+
+    member = next((m for m in room.members if m.player.id == player_id), None)
+    if member is None:
+        raise InvalidRoomStateError(
+            message="Cannot map room_joined for a player who is not in the room",
+            details={"room_code": room.code.value, "player_id": player_id.value},
+        )
+
+    return RealtimeEvent(
+        type=RealtimeEventType.ROOM_JOINED,
+        data={
+            "room_code": room.code.value,
+            "self": _room_member_payload(member),
+            "players": [_room_member_payload(m) for m in room.members],
+            "status": room.state.value,
+            "host_player_id": room.host_player_id.value,
+        },
+    )
+
+
+def player_joined(member: RoomMember) -> RealtimeEvent:
+    """Serialize ``player_joined`` (§2.4, KC-J1) for every member."""
+
+    return RealtimeEvent(
+        type=RealtimeEventType.PLAYER_JOINED,
+        data=_room_member_payload(member),
+    )
 
 
 def ready_changed(player_id: PlayerId, ready: bool) -> RealtimeEvent:

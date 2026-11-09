@@ -765,13 +765,13 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 ### R. Комнаты
 - **KC-R1** — создание комнаты уже занятым игроком (в другой активной) → `ALREADY_IN_ROOM` 409.
 - **KC-R2** — host сам в первой комнате является первым участником, но не «ready», пока не пришлёт `ready`.
-- **KC-R3** — вход в несуществующую, истёкшую или `finished` комнату (GET или WS) → `ROOM_NOT_FOUND` 404/4404.
+- **KC-R3** — вход в несуществующую или истёкшую комнату (GET или `join_room`) → `ROOM_NOT_FOUND` 404/4404. `GET` для `finished`-комнаты тоже `ROOM_NOT_FOUND`; `join_room` в `finished` → `ROOM_CLOSED` 4409 (специфичное правило §2.3/KC-R7).
 - **KC-R4** — дисконнект host'а не удаляет комнату: ждёт grace/reconnect/таймаут.
 - **KC-R5** — третий игрок → `ROOM_FULL` 409/4409.
 - **KC-R6** — истечение `waiting`-комнаты (`created_at + room_existing_timeout`, 360 с) → `room_closed{reason:"timeout"}`. `running`/`finished` по TTL не sweep-ятся; `0` — мгновенное истечение (только тесты). После истечения GET/join дают 404/4404, даже если sweeper ещё не прошёл.
 - **KC-R7** — `join_room` в `running`-комнату → `INVALID_ROOM_STATE` 409/4409; в `finished` → `ROOM_CLOSED` 409/4409. Подключение к матчу — только через reconnect (KC-D3), не через `join_room`.
 - **KC-J1** — второй игрок вошёл в комнату до старта: сервер рассылает `player_joined` всем, включая вошедшего, с его `player_id`, `username` и `avatar_mode`. Проверяется, что у каждого участника список `players` одинаков и не расходится с тем, что вернул `room_joined`.
-- **KC-J2** — повторный `join_room` тем же `player_id` в ту же комнату идемпотентен: возвращается `room_joined`, повторный `player_joined` не рассылается, `USERNAME_TAKEN`/`ALREADY_IN_ROOM` не возникают.
+- **KC-J2** — повторный `join_room` тем же `player_id` в ту же `waiting`-комнату идемпотентен: возвращается `room_joined` с текущим состоянием, повторный `player_joined` не рассылается, `USERNAME_TAKEN`/`ALREADY_IN_ROOM` не возникают. В `running`-комнате идемпотентности нет: любой `join_room` → `INVALID_ROOM_STATE` (KC-R7 — восстановление только через reconnect, KC-D3).
 
 ### S. Старт
 - **KC-S1** — ready от обоих → автостарт (задержка из конфига, default ≤3 с); матч не стартует при 1 ready (FR-20).

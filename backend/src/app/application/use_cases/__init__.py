@@ -5,6 +5,7 @@ from .finish_match import FinishMatchUseCase
 from .get_current_player import GetCurrentPlayerUseCase
 from .get_room import GetRoomUseCase
 from .handle_disconnect import HandleDisconnectUseCase
+from .join_room import JoinRoomUseCase
 from .run_match_loop import RunMatchLoopUseCase
 from .set_ready import SetReadyUseCase
 from .start_match import StartMatchUseCase
@@ -17,6 +18,7 @@ __all__ = [
     "GetCurrentPlayerUseCase",
     "GetRoomUseCase",
     "HandleDisconnectUseCase",
+    "JoinRoomUseCase",
     "RunMatchLoopUseCase",
     "SetReadyUseCase",
     "StartMatchUseCase",

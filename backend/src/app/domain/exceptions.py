@@ -46,6 +46,12 @@ class InvalidFinishReasonError(DomainError):
     code = "VALIDATION_ERROR"
 
 
+class InvalidAvatarModeError(DomainError):
+    """Avatar mode is not one of ``webcam``/``avatar``."""
+
+    code = "VALIDATION_ERROR"
+
+
 class UsernameTakenError(DomainError):
     """Username is already taken by another player."""
 

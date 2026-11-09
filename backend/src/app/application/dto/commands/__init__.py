@@ -5,6 +5,7 @@ from .finish_match import FinishMatchCommand
 from .get_current_player import GetCurrentPlayerQuery
 from .get_room import GetRoomQuery
 from .handle_disconnect import HandleDisconnectCommand
+from .join_room import JoinRoomCommand
 from .set_ready import SetReadyCommand
 from .start_match import StartMatchCommand
 
@@ -16,6 +17,7 @@ __all__ = [
     "GetCurrentPlayerQuery",
     "GetRoomQuery",
     "HandleDisconnectCommand",
+    "JoinRoomCommand",
     "SetReadyCommand",
     "StartMatchCommand",
 ]
