@@ -14,6 +14,7 @@ from app.application.use_cases import (
     GetRoomUseCase,
     HandleDisconnectUseCase,
     JoinRoomUseCase,
+    LeaveRoomUseCase,
     RunMatchLoopUseCase,
     SetReadyUseCase,
     StartMatchUseCase,
@@ -388,4 +389,21 @@ def join_room(
         _limiter=rate_limiter,
         _realtime_gateway=realtime_gateway,
         _rules=match_rules,
+    )
+
+
+@pytest.fixture()
+def leave_room(
+    room_repository: FakeRoomRepository,
+    clock: FakeClock,
+    realtime_gateway: FakeRealtimeGateway,
+    finish_match: StubFinishMatchUseCase,
+    start_scheduler: FakeStartScheduler,
+) -> LeaveRoomUseCase:
+    return LeaveRoomUseCase(
+        _rooms=room_repository,
+        _clock=clock,
+        _realtime_gateway=realtime_gateway,
+        _finish_match=finish_match,
+        _autostart=start_scheduler,
     )
