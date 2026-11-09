@@ -623,7 +623,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 |---|---|---|
 | `room_joined` | `{ "room_code", "self": {"player_id","username","avatar_mode"}, "players": [{...}], "status", "host_player_id" }` | ответ на `join_room` |
 | `player_joined` | `{ "player_id", "username", "avatar_mode" }` | новый участник (KC-J1) |
-| `player_left` | `{ "player_id", "reason": "left" \| "timeout" }` | участник покинул (KC-D2) |
+| `player_left` | `{ "player_id", "reason": "left" \| "timeout" }` | участник покинул лобби (KC-D2) |
 | `ready_changed` | `{ "player_id", "ready": true }` | смена готовности |
 | `webrtc_offer` / `webrtc_answer` / `ice_candidate` | `{ "from": "player_id", ... }` | проброс сигналинга |
 | `game_started` | см. 2.5 | начало матча |
@@ -802,7 +802,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 
 ### D. Дисконнект/переподключение
 - **KC-D1** — ragequit/таймаут (15 с): соперник получает `player_disconnected`, через grace → `match_finished{reason:forfeit}`, оставшийся — победа (FR-13, R-09).
-- **KC-D2** — явный `leave_room` → `player_left`, без forfeit-пиналти.
+- **KC-D2** — явный `leave_room` в `waiting`-лобби → `player_left{reason:"left"}`, без forfeit-пиналти. В `running` явный выход означает отказ от продолжения: немедленный `forfeit` **без grace** (переподключение не подразумевается), соперник получает `match_finished{reason:"forfeit"}`. Соединение выходящего закрывается штатно (`1000`); повторный `leave_room` — no-op без error-кадра.
 - **KC-D3** — переподключение тем же player_id в течение grace → `match_resumed`, счёт/время продолжаются (FR-19).
 - **KC-D4** — оба игрока ушли → комната закрывается (abort), матч не сохраняется.
 

@@ -190,7 +190,7 @@ timer = 0 (elapsed ≥ match_duration)
 - Обрыв WS **или** молчание ≥ `heartbeat_timeout` (15 с ≈ 3 пропущенных `ping`) → сервер закрывает соединение close `4001` и шлёт сопернику `player_disconnected { grace_sec: 10 }`; матч **не** ставится на паузу (время и счёт идут).
 - Возврат тем же `player_id` за `grace_reconnect` → `match_resumed`, игра продолжается (FR-19).
 - Не вернулся за grace → `forfeit`: оставшемуся победа, `match_finished { reason: "forfeit" }`.
-- Явный `leave_room` до старта/в лобби → `player_left`, без штрафа.
+- Явный `leave_room` до старта/в лобби → `player_left`, без штрафа; в `running` — немедленный `forfeit` без grace (явный выход = отказ от переподключения).
 - Оба ушли / host закрыл комнату → `abort()`: `match_finished { reason: "aborted" }`, матч не сохраняется.
 
 Домен предоставляет `forfeit(player_id, now=...)` и `abort(now=...)`; таймеры grace/heartbeat ведёт application/infrastructure (Redis), домен только фиксирует результат.
