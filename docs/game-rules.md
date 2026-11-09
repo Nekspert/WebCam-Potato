@@ -181,7 +181,7 @@ timer = 0 (elapsed ≥ match_duration)
 
 Скорость курсора = `|p_new − p_prev| / Δt` по времени последнего **принятого** сэмпла. Телепорт не обновляет точку отсчёта, поэтому повторные телепорты продолжают отклоняться.
 
-**Ошибки и закрытие.** `OUT_OF_RANGE` → non-terminal `error{VALIDATION_ERROR}`; `TELEPORT` и `RATE_LIMITED` — тихий дроп сэмпла (KC-M2/M3), курсор остаётся на последней валидной позиции. `NOT_IN_MATCH` маппится в non-terminal `INVALID_ROOM_STATE` (сэмпл дропается), `UNKNOWN_PLAYER` — в terminal `FORBIDDEN` (`4403`): `player_id` из JWT не участник матча. Устойчивый abuse ≥ `cursor_abuse_factor × cursor_rate_limit` в течение `cursor_abuse_window` → `TOO_MANY_REQUESTS` + close `4429` (KC-M4).
+**Ошибки и закрытие.** `OUT_OF_RANGE` → non-terminal `error{VALIDATION_ERROR}` (`InvalidCursorPositionError`); `TELEPORT` и `RATE_LIMITED` — тихий дроп сэмпла (KC-M2/M3), курсор остаётся на последней валидной позиции. `NOT_IN_MATCH` маппится в non-terminal `INVALID_ROOM_STATE` (сэмпл дропается), `UNKNOWN_PLAYER` — в terminal `NOT_IN_ROOM` (`4403`, §2.3): `player_id` из JWT не участник матча. Устойчивый abuse ≥ `cursor_abuse_factor × cursor_rate_limit` в течение `cursor_abuse_window` → `TOO_MANY_REQUESTS` + close `4429` (KC-M4).
 
 ---
 

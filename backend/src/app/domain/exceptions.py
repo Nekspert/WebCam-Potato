@@ -52,6 +52,12 @@ class InvalidAvatarModeError(DomainError):
     code = "VALIDATION_ERROR"
 
 
+class InvalidCursorPositionError(DomainError):
+    """Cursor coordinates ``x``/``y`` are outside the normalized ``[0, 1]`` range."""
+
+    code = "VALIDATION_ERROR"
+
+
 class UsernameTakenError(DomainError):
     """Username is already taken by another player."""
 
