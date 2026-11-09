@@ -10,9 +10,11 @@ from app.application.dto.realtime.mappings import (
     goal_scored,
     match_finished,
     player_disconnected,
+    player_joined,
     player_left,
     ready_changed,
     respawn,
+    room_joined,
 )
 from app.core.config import GameRulesConfig
 from app.domain.entities import Match, Player, Room
@@ -255,3 +257,52 @@ def test_player_disconnected_payload_has_exact_contract_key_set() -> None:
     assert event.data["player_id"] == alice.id.value
     assert event.data["reason"] == "left"
     assert event.data["grace_sec"] == 10
+
+
+def test_room_joined_payload_has_exact_contract_key_set() -> None:
+    room = _room_with_two_players()
+    alice, bob = room.players
+
+    event = room_joined(room, alice.id)
+
+    assert event.type == RealtimeEventType.ROOM_JOINED
+    assert set(event.data.keys()) == {
+        "room_code",
+        "self",
+        "players",
+        "status",
+        "host_player_id",
+    }
+    assert event.data["room_code"] == room.code.value
+    assert event.data["self"] == {
+        "player_id": alice.id.value,
+        "username": "alice",
+        "avatar_mode": "webcam",
+    }
+    assert event.data["players"] == [
+        {
+            "player_id": alice.id.value,
+            "username": "alice",
+            "avatar_mode": "webcam",
+        },
+        {
+            "player_id": bob.id.value,
+            "username": "bob",
+            "avatar_mode": "avatar",
+        },
+    ]
+    assert event.data["status"] == "waiting"
+    assert event.data["host_player_id"] == alice.id.value
+
+
+def test_player_joined_payload_has_exact_contract_key_set() -> None:
+    bob_member = _room_with_two_players().members[1]
+
+    event = player_joined(bob_member)
+
+    assert event.type == RealtimeEventType.PLAYER_JOINED
+    assert event.data == {
+        "player_id": bob_member.player.id.value,
+        "username": "bob",
+        "avatar_mode": "avatar",
+    }

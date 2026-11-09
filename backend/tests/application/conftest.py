@@ -13,6 +13,7 @@ from app.application.use_cases import (
     GetCurrentPlayerUseCase,
     GetRoomUseCase,
     HandleDisconnectUseCase,
+    JoinRoomUseCase,
     RunMatchLoopUseCase,
     SetReadyUseCase,
     StartMatchUseCase,
@@ -368,4 +369,23 @@ def delete_room(
         _realtime_gateway=realtime_gateway,
         _finish_match=finish_match,
         _autostart=start_scheduler,
+    )
+
+
+@pytest.fixture()
+def join_room(
+    room_repository: FakeRoomRepository,
+    player_repository: FakePlayerRepository,
+    clock: FakeClock,
+    rate_limiter: FakeRateLimiter,
+    realtime_gateway: FakeRealtimeGateway,
+    match_rules: GameRulesConfig,
+) -> JoinRoomUseCase:
+    return JoinRoomUseCase(
+        _rooms=room_repository,
+        _players=player_repository,
+        _clock=clock,
+        _limiter=rate_limiter,
+        _realtime_gateway=realtime_gateway,
+        _rules=match_rules,
     )

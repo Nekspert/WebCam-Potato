@@ -336,10 +336,16 @@ class FakeRealtimeGateway:
     def __init__(self) -> None:
         self.closed_rooms: list[ClosedRoom] = []
         self.broadcasts: list[tuple[RoomCode, RealtimeEvent]] = []
+        self.sent: list[tuple[RoomCode, PlayerId, RealtimeEvent]] = []
         self.broadcast_error: Exception | None = None
 
     async def close_room(self, room_code: RoomCode, *, reason: RoomCloseReason) -> None:
         self.closed_rooms.append(ClosedRoom(code=room_code, reason=reason))
+
+    async def send_to(
+        self, room_code: RoomCode, player_id: PlayerId, event: RealtimeEvent
+    ) -> None:
+        self.sent.append((room_code, player_id, event))
 
     async def broadcast(self, room_code: RoomCode, event: RealtimeEvent) -> None:
         if self.broadcast_error is not None:
