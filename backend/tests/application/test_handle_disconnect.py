@@ -11,7 +11,7 @@ from app.core.config import GameRulesConfig
 from app.domain.entities import Player, Room
 from app.domain.enums import AvatarMode, FinishReason
 from app.domain.exceptions import InvalidPlayerIdError, InvalidRoomCodeError
-from app.domain.value_objects import PlayerId, Username
+from app.domain.value_objects import PlayerId, RoomCode, Username
 from tests.application.fakes import (
     FakeClock,
     FakeConnectionRegistry,
@@ -50,18 +50,26 @@ def _room(*, ready: bool = False, players: int = 2) -> Room:
     return room
 
 
+def _socket(room: Room, player_id: str) -> str:
+    """Stable handle of the player's socket in the room (fake connection)."""
+    return f"socket:{room.code}:{player_id}"
+
+
 def _command(
     room: Room, player_id: str, *, reason: str = "left"
 ) -> HandleDisconnectCommand:
     return HandleDisconnectCommand(
-        room_code=str(room.code), player_id=player_id, reason=reason
+        room_code=str(room.code),
+        player_id=player_id,
+        reason=reason,
+        connection=_socket(room, player_id),
     )
 
 
 def _connect(registry: FakeConnectionRegistry, room: Room) -> None:
     """Every member holds a live connection slot."""
     for player in room.players:
-        registry.add(room.code, player.id, object(), now=NOW)
+        registry.add(room.code, player.id, _socket(room, player.id.value), now=NOW)
 
 
 def _frame_types(realtime_gateway: FakeRealtimeGateway) -> list[RealtimeEventType]:
@@ -404,27 +412,38 @@ async def test_both_left_finalizes_aborted_and_closes_room(
 
 
 @pytest.mark.asyncio
-async def test_unknown_room_is_not_found(
+async def test_unknown_room_is_not_found_and_the_dead_slot_is_released(
     handle_disconnect_use_case: HandleDisconnectUseCase,
+    connection_registry: FakeConnectionRegistry,
     realtime_gateway: FakeRealtimeGateway,
 ) -> None:
+    player_id = PlayerId.generate()
+    code = RoomCode("A7K2")
+    connection_registry.add(code, player_id, "socket", now=NOW)
+
     with pytest.raises(RoomNotFoundError):
         await handle_disconnect_use_case.execute(
             HandleDisconnectCommand(
-                room_code="A7K2", player_id=PlayerId.generate().value, reason="left"
+                room_code=code.value,
+                player_id=player_id.value,
+                reason="left",
+                connection="socket",
             )
         )
 
+    assert connection_registry.list_room(code) == []
     assert realtime_gateway.broadcasts == []
 
 
 @pytest.mark.asyncio
 async def test_expired_waiting_room_is_not_found(
     handle_disconnect_use_case: HandleDisconnectUseCase,
+    connection_registry: FakeConnectionRegistry,
     joined_room: Room,
     clock: FakeClock,
     realtime_gateway: FakeRealtimeGateway,
 ) -> None:
+    _connect(connection_registry, joined_room)
     clock.set(joined_room.expires_at)
 
     with pytest.raises(RoomNotFoundError) as raised:
@@ -439,12 +458,14 @@ async def test_expired_waiting_room_is_not_found(
 @pytest.mark.asyncio
 async def test_finished_room_is_not_found(
     handle_disconnect_use_case: HandleDisconnectUseCase,
+    connection_registry: FakeConnectionRegistry,
     room_repository: FakeRoomRepository,
     realtime_gateway: FakeRealtimeGateway,
 ) -> None:
     room = _room()
     room.close()
     room_repository.seed_aggregate(room)
+    _connect(connection_registry, room)
 
     with pytest.raises(RoomNotFoundError):
         await handle_disconnect_use_case.execute(
@@ -466,15 +487,68 @@ async def test_invalid_command_primitives_are_rejected_before_registry(
                 room_code="!!!!",
                 player_id=PlayerId.generate().value,
                 reason="left",
+                connection="socket",
             )
         )
 
     with pytest.raises(InvalidPlayerIdError):
         await handle_disconnect_use_case.execute(
             HandleDisconnectCommand(
-                room_code="A7K2", player_id="not-a-uuid", reason="left"
+                room_code="A7K2",
+                player_id="not-a-uuid",
+                reason="left",
+                connection="socket",
             )
         )
 
     assert connection_registry.entries == {}
     assert room_repository.for_update_lookups == []
+
+
+@pytest.mark.asyncio
+async def test_superseded_socket_close_does_not_evict_the_reconnection(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    connection_registry: FakeConnectionRegistry,
+    joined_room: Room,
+    room_repository: FakeRoomRepository,
+    realtime_gateway: FakeRealtimeGateway,
+) -> None:
+    _connect(connection_registry, joined_room)
+    alice = joined_room.players[0]
+    live = object()
+    connection_registry.add(joined_room.code, alice.id, live, now=NOW)  # KC-D3
+
+    await handle_disconnect_use_case.execute(_command(joined_room, alice.id.value))
+
+    # the late close of the old socket must not touch the live reconnection
+    assert [ref.handle for ref in connection_registry.list_room(joined_room.code)] == [
+        live,
+        _socket(joined_room, joined_room.players[1].id.value),
+    ]
+    assert room_repository.saved_rooms == []
+    assert realtime_gateway.broadcasts == []
+
+
+@pytest.mark.asyncio
+async def test_superseded_socket_close_during_match_does_not_start_grace(
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    connection_registry: FakeConnectionRegistry,
+    running_room: Room,
+    grace_scheduler: FakeGraceScheduler,
+    realtime_gateway: FakeRealtimeGateway,
+) -> None:
+    _connect(connection_registry, running_room)
+    alice = running_room.players[0]
+    live = object()
+    connection_registry.add(running_room.code, alice.id, live, now=NOW)  # KC-D3
+
+    await handle_disconnect_use_case.execute(_command(running_room, alice.id.value))
+
+    assert realtime_gateway.broadcasts == []
+    assert grace_scheduler.pending == {}
+    live_ref = next(
+        ref
+        for ref in connection_registry.list_room(running_room.code)
+        if ref.player_id == alice.id
+    )
+    assert live_ref.handle is live

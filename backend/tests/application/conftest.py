@@ -13,6 +13,7 @@ from app.application.use_cases import (
     GetCurrentPlayerUseCase,
     GetRoomUseCase,
     HandleDisconnectUseCase,
+    HandleHeartbeatUseCase,
     JoinRoomUseCase,
     LeaveRoomUseCase,
     ProcessCursorMoveUseCase,
@@ -351,6 +352,23 @@ def handle_disconnect_use_case(
         _clock=clock,
         _realtime_gateway=realtime_gateway,
         _finish_match=finish_match_use_case,
+        _rules=match_rules,
+    )
+
+
+@pytest.fixture()
+def handle_heartbeat(
+    connection_registry: FakeConnectionRegistry,
+    realtime_gateway: FakeRealtimeGateway,
+    handle_disconnect_use_case: HandleDisconnectUseCase,
+    clock: FakeClock,
+    match_rules: GameRulesConfig,
+) -> HandleHeartbeatUseCase:
+    return HandleHeartbeatUseCase(
+        _connections=connection_registry,
+        _gateway=realtime_gateway,
+        _disconnect=handle_disconnect_use_case,
+        _clock=clock,
         _rules=match_rules,
     )
 

@@ -10,7 +10,7 @@ from app.application.dto.read_models import (
 )
 from app.application.dto.read_models.room_player_record import RoomPlayerRecord
 from app.application.dto.read_models.room_record import RoomRecord
-from app.application.dto.realtime import RealtimeEvent, RoomCloseReason
+from app.application.dto.realtime import CloseReason, RealtimeEvent, RoomCloseReason
 from app.application.ports import ConnectionRef, RateLimitResult
 from app.domain.entities import Match, Player, Room
 from app.domain.value_objects import PlayerId, RoomCode, Username
@@ -332,12 +332,27 @@ class ClosedRoom:
     reason: RoomCloseReason
 
 
+@dataclass(frozen=True, slots=True)
+class ClosedSocket:
+    code: RoomCode
+    player_id: PlayerId
+    reason: CloseReason
+
+
 class FakeRealtimeGateway:
     def __init__(self) -> None:
         self.closed_rooms: list[ClosedRoom] = []
+        self.closed_sockets: list[ClosedSocket] = []
         self.broadcasts: list[tuple[RoomCode, RealtimeEvent]] = []
         self.sent: list[tuple[RoomCode, PlayerId, RealtimeEvent]] = []
         self.broadcast_error: Exception | None = None
+
+    async def close(
+        self, room_code: RoomCode, player_id: PlayerId, *, reason: CloseReason
+    ) -> None:
+        self.closed_sockets.append(
+            ClosedSocket(code=room_code, player_id=player_id, reason=reason)
+        )
 
     async def close_room(self, room_code: RoomCode, *, reason: RoomCloseReason) -> None:
         self.closed_rooms.append(ClosedRoom(code=room_code, reason=reason))
@@ -373,9 +388,20 @@ class FakeConnectionRegistry:
         self.entries[key] = (connection, now)
         return handle
 
-    def remove(self, room_code: RoomCode, player_id: PlayerId) -> object | None:
-        slot = self.entries.pop((room_code.value, player_id.value), None)
-        return slot[0] if slot is not None else None
+    def remove(
+        self, room_code: RoomCode, player_id: PlayerId, *, connection: object
+    ) -> bool:
+        """Identity-guarded: drops the slot only while it holds ``connection``.
+
+        Equality stands in for identity: the handles used in tests are either
+        unique objects or ``str`` keys, and both compare as the adapter would.
+        """
+        key = (room_code.value, player_id.value)
+        slot = self.entries.get(key)
+        if slot is None or slot[0] != connection:
+            return False
+        del self.entries[key]
+        return True
 
     def touch(self, room_code: RoomCode, player_id: PlayerId, *, now: datetime) -> bool:
         slot = self.entries.get((room_code.value, player_id.value))
