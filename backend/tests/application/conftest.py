@@ -15,6 +15,7 @@ from app.application.use_cases import (
     HandleDisconnectUseCase,
     JoinRoomUseCase,
     LeaveRoomUseCase,
+    ProcessCursorMoveUseCase,
     RunMatchLoopUseCase,
     SetReadyUseCase,
     StartMatchUseCase,
@@ -406,4 +407,19 @@ def leave_room(
         _realtime_gateway=realtime_gateway,
         _finish_match=finish_match,
         _autostart=start_scheduler,
+    )
+
+
+@pytest.fixture()
+def process_cursor_move(
+    match_store: FakeMatchStore,
+    rate_limiter: FakeRateLimiter,
+    clock: FakeClock,
+    match_rules: GameRulesConfig,
+) -> ProcessCursorMoveUseCase:
+    return ProcessCursorMoveUseCase(
+        _match_store=match_store,
+        _limiter=rate_limiter,
+        _clock=clock,
+        _rules=match_rules,
     )
