@@ -5,6 +5,7 @@ from .finish_match import FinishMatchUseCase
 from .get_current_player import GetCurrentPlayerUseCase
 from .get_room import GetRoomUseCase
 from .handle_disconnect import HandleDisconnectUseCase
+from .handle_heartbeat import HandleHeartbeatUseCase
 from .join_room import JoinRoomUseCase
 from .leave_room import LeaveRoomUseCase
 from .process_cursor_move import ProcessCursorMoveUseCase
@@ -20,6 +21,7 @@ __all__ = [
     "GetCurrentPlayerUseCase",
     "GetRoomUseCase",
     "HandleDisconnectUseCase",
+    "HandleHeartbeatUseCase",
     "JoinRoomUseCase",
     "LeaveRoomUseCase",
     "ProcessCursorMoveUseCase",

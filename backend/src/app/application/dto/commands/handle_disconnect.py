@@ -6,3 +6,4 @@ class HandleDisconnectCommand:
     room_code: str
     player_id: str
     reason: str
+    connection: object

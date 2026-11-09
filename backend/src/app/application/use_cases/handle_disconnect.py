@@ -22,6 +22,11 @@ from app.domain.value_objects import PlayerId, RoomCode
 class HandleDisconnectUseCase:
     """Connection loss: WS close or idle-timeout (FR-13, KC-D1/D4).
 
+    A close is applied only to the connection it names: ``remove`` is
+    identity-guarded, so a late close of a superseded socket (after a
+    reconnect already replaced it) is a silent no-op and never evicts the
+    live connection. Repeated closes of the same socket are no-ops too.
+
     **Waiting room** — the member is removed (domain ``remove_member``,
     WAITING guard): ``player_left`` goes to the survivors and the pending
     autostart deadline dies with the roster change. The room record itself
@@ -57,7 +62,12 @@ class HandleDisconnectUseCase:
         code = RoomCode(command.room_code)
         player_id = PlayerId(command.player_id)
 
-        self._connections.remove(code, player_id)
+        if not self._connections.remove(
+            code, player_id, connection=command.connection
+        ):
+            # superseded or already processed socket: the live reconnection
+            # (if any) owns the slot, so this close changes nothing (KC-D3)
+            return
 
         room = await self._rooms.find_by_code_for_update(code)
         if room is None or room.is_finished:

@@ -24,6 +24,11 @@ class ConnectionRegistry(Protocol):
     them. ``touch`` refreshes ``last_seen`` on any inbound frame
     (presentation's job). The registry sends no frames and closes no
     sockets: ``realtime_gateway`` does.
+
+    ``remove`` is identity-guarded: it drops the slot only while it still
+    holds ``connection``. A late close of an already superseded socket
+    returns ``False`` and never evicts the live reconnection (KC-D3).
+    ``find_idle`` returns connections silent for at least ``timeout_sec``.
     """
 
     def add(
@@ -37,7 +42,9 @@ class ConnectionRegistry(Protocol):
 
     def touch(self, room_code: RoomCode, player_id: PlayerId, *, now: dt.datetime) -> bool: ...
 
-    def remove(self, room_code: RoomCode, player_id: PlayerId) -> object | None: ...
+    def remove(
+        self, room_code: RoomCode, player_id: PlayerId, *, connection: object
+    ) -> bool: ...
 
     def find_idle(
         self, *, now: dt.datetime, timeout_sec: float

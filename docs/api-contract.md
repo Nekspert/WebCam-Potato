@@ -581,7 +581,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 | `ready` | `{}` | игрок готов; при 2 ready — автостарт (FR-03, FR-20, KC-S1) |
 | `unready` | `{}` | отмена готовности (до старта) |
 | `cursor_move` | `{ "x": 0.45, "y": 0.72 }` | нормализованные координаты, до ~120/с (анти-чит KC-M1…KC-M4) |
-| `ping` | `{}` | heartbeat каждые ~5 с (R-09, KC-D1) |
+| `ping` | `{}` | heartbeat каждые ~5 с (R-09, KC-D1); сервер обновляет `last_seen` на любой кадр, отдельного `pong` нет |
 | `webrtc_offer` | `{ "to": "player_id", "sdp": "..." }` | сервер пересылает адресату (FR-14) |
 | `webrtc_answer` | `{ "to": "player_id", "sdp": "..." }` | то же |
 | `ice_candidate` | `{ "to": "player_id", "candidate": { ... } }` | то же |
