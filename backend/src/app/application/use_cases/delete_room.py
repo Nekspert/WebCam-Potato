@@ -12,6 +12,7 @@ from app.application.ports import (
     PlayerRepository,
     RealtimeGateway,
     RoomRepository,
+    StartScheduler,
 )
 from app.application.use_cases.finish_match import FinishMatchUseCase
 from app.domain.enums import FinishReason, RoomState
@@ -20,13 +21,20 @@ from app.domain.value_objects import PlayerId, RoomCode
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DeleteRoomUseCase:
-    """Host closes the room; a running match is aborted first."""
+    """Host closes the room; a running match is aborted first.
+
+    A pending autostart deadline dies with the room (§7): ``DeleteRoom``
+    (like ``SetReady`` on a non-ready transition) cancels it through
+    ``start_scheduler.cancel`` before anything is torn down, so a stale
+    deadline cannot outlive the record it belongs to.
+    """
 
     _players: PlayerRepository
     _rooms: RoomRepository
     _clock: Clock
     _realtime_gateway: RealtimeGateway
     _finish_match: FinishMatchUseCase
+    _autostart: StartScheduler
 
     async def execute(self, command: DeleteRoomCommand) -> None:
         code = RoomCode(command.room_code)
@@ -56,6 +64,9 @@ class DeleteRoomUseCase:
                 message="Player does not have the right to perform this action",
                 details={"player_id": player_id.value},
             )
+
+        # the room is mere: its pending autostart deadline must not survive
+        self._autostart.cancel(code)
 
         if record.status == RoomState.RUNNING:
             await self._finish_match.execute(

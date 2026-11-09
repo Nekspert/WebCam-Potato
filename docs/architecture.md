@@ -1872,9 +1872,9 @@ class TokenService(Protocol):
     def decode(self, token: str) -> object: ...
 ```
 
-Порты, которые ещё не заведены (план): `leaderboard_repository`, `match_repository`, `match_store`, `realtime_gateway`, `connection_registry`. Их отсутствие — причина, по которой `FinishMatch`, `ExpireIdleRooms`, heartbeat и reconnect пока не реализованы; см. `use-case-coverage.md` §7.
+Порты, которые не были заведены (план): `leaderboard_repository`, `match_repository`, `match_store`, `realtime_gateway`, `connection_registry` — **все уже реализованы** (см. `use-case-coverage.md` §5.1). Единственный недостающий port-метод — `RoomRepository.find_expired(now)`: без него `ExpireIdleRoomsUseCase` не может sweep-ить TTL; heartbeat и reconnect не реализованы по этой же причине.
 
-`RoomRepository.save` и `find_expired` — целевые методы: в текущем порте их ещё нет, поэтому Join/Ready/Leave/Expire не могут сохранить изменение агрегата. Статус и план — `use-case-coverage.md` §5.1, §7.
+`RoomRepository.save` реализован (мигрировал по ходу обработки SetReady/Disconnect); `find_expired` отсутствует — статус и план: `use-case-coverage.md` §5.1, §7.
 
 `RoomRepository.create` атомарен: уникальность активного кода и одну активную комнату на игрока обеспечивает реализация репозитория, а не предварительные чтения use case.
 
