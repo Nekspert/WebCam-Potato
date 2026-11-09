@@ -241,6 +241,13 @@ class FakeRoomRepository:
 
         return room_record
 
+    async def find_expired(self, now: datetime) -> list[RoomRecord]:
+        return [
+            self._to_record(room)
+            for room in self.room_aggregates.values()
+            if room.is_waiting and room.expires_at <= now
+        ]
+
     async def delete(self, code: RoomCode) -> None:
         self.deleted.append(code)
         self.room_records.pop(code.value, None)

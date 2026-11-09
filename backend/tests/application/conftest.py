@@ -9,6 +9,7 @@ from app.application.use_cases import (
     CreateGuestPlayerUseCase,
     CreateRoomUseCase,
     DeleteRoomUseCase,
+    ExpireIdleRoomsUseCase,
     FinishMatchUseCase,
     GetCurrentPlayerUseCase,
     GetRoomUseCase,
@@ -388,6 +389,21 @@ def delete_room(
         _clock=clock,
         _realtime_gateway=realtime_gateway,
         _finish_match=finish_match,
+        _autostart=start_scheduler,
+    )
+
+
+@pytest.fixture()
+def expire_idle_rooms(
+    room_repository: FakeRoomRepository,
+    clock: FakeClock,
+    realtime_gateway: FakeRealtimeGateway,
+    start_scheduler: FakeStartScheduler,
+) -> ExpireIdleRoomsUseCase:
+    return ExpireIdleRoomsUseCase(
+        _rooms=room_repository,
+        _clock=clock,
+        _realtime_gateway=realtime_gateway,
         _autostart=start_scheduler,
     )
 
