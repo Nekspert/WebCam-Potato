@@ -1,6 +1,7 @@
 from .create_guest_player import CreateGuestPlayerUseCase
 from .create_room import CreateRoomUseCase
 from .delete_room import DeleteRoomUseCase
+from .expire_idle_rooms import ExpireIdleRoomsUseCase
 from .finish_match import FinishMatchUseCase
 from .get_current_player import GetCurrentPlayerUseCase
 from .get_room import GetRoomUseCase
@@ -17,6 +18,7 @@ __all__ = [
     "CreateGuestPlayerUseCase",
     "CreateRoomUseCase",
     "DeleteRoomUseCase",
+    "ExpireIdleRoomsUseCase",
     "FinishMatchUseCase",
     "GetCurrentPlayerUseCase",
     "GetRoomUseCase",

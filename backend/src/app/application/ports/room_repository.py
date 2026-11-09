@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Protocol
 
 from app.application.dto.read_models.room_record import RoomRecord
@@ -18,6 +19,12 @@ class RoomRepository(Protocol):
     state transitions (ready, start); ``find_by_code`` returns the frozen
     ``RoomRecord`` read model. ``save`` persists an aggregate mutated through
     those transitions.
+
+    ``find_expired(now)`` lists ``waiting`` rooms with ``expires_at <= now``
+    (KC-R6). ``running`` and ``finished`` rooms are never returned: their
+    lifetime belongs to the match. The result is a snapshot, not a lease:
+    the sweeper re-checks each room under ``find_by_code_for_update``.
+    ``delete`` is idempotent.
     """
 
     async def find_by_code(self, code: RoomCode) -> RoomRecord | None: ...
@@ -29,5 +36,7 @@ class RoomRepository(Protocol):
     async def create(self, room: Room) -> RoomRecord: ...
 
     async def save(self, room: Room) -> RoomRecord: ...
+
+    async def find_expired(self, now: datetime) -> list[RoomRecord]: ...
 
     async def delete(self, code: RoomCode) -> None: ...
