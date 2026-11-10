@@ -386,7 +386,7 @@ GET /api/v1/leaderboard
 ```
 Правила: ≤100 записей, сортировка по `wins DESC`, затем `losses ASC`, затем `created_at ASC` (детерминированный порядок при равенстве побед — KC-L1). Не требует аутентификации (FR-12). Кэш: `Cache-Control: public, max-age=30`.
 
-Ошибки: `SERVER_ERROR` (500), `SERVICE_UNAVAILABLE` (503 — PostgreSQL недоступен). 429 нет: ответ кэшируется на 30 с; если позже появится edge-лимит, он обязан отдавать конверт §0.2.
+Ошибки: `SERVER_ERROR` (500), `SERVICE_UNAVAILABLE` (503 — PostgreSQL недоступен). 429 нет: ответ кэшируется на 30 с; если позже появится edge-лимит, он обязан отдавать конверт §0.2. Use case запрашивает у repository ровно TOP-100 и вычисляет публичный `rank` с 1.
 
 ### 1.8 TURN/ICE серверы (для WebRTC)
 
@@ -432,7 +432,7 @@ Authorization: Bearer <token>
 
 **Как это реализуется на backend:**
 1. В конфиге `core/config.py` — секреты coturn: `TURN_STATIC_AUTH_SECRET`, `TURN_URLS`, `STUN_URLS`, `TURN_TTL`, `TURN_CREDENTIAL_TYPE`. Никогда в Git (§9; на проде — только из секретов, §1.9.6).
-2. Эндпоинт `GET /api/v1/rtc/config` (thin роутер в presentation) вызывает use case `GetRtcConfig`, который генерирует short-term credentials: `username = "<now+ttl>:<random label>"`, `credential = base64(hmac_sha1(TURN_STATIC_AUTH_SECRET, username))`. Никакого состояния в БД — credentials stateless, как JWT: подписываются секретом и проверяются на другой стороне. Это **отдельный** секрет от ключей JWT (§0.4): TURN использует общий HMAC-секрет с coturn, JWT — пару RSA-ключей.
+2. Эндпоинт `GET /api/v1/rtc/config` (thin роутер в presentation) вызывает use case `GetRtcConfig`, который генерирует short-term credentials: `username = "<now+ttl>:<random label>"`, `credential = base64(hmac_sha1(TURN_STATIC_AUTH_SECRET, username))`. Никакого состояния в БД — credentials stateless, как JWT: подписываются секретом и проверяются на другой стороне. Это **отдельный** секрет от ключей JWT (§0.4): TURN использует общий HMAC-секрет с coturn, JWT — пару RSA-ключей. Application result хранит `credential_type` в snake_case; presentation преобразует его в контрактное `credentialType`.
 3. coturn настраивается с тем же `use-auth-secret` и секретом — тогда он сам принимает выданные HMAC-credentials без обращения к backend за каждым пиром.
 4. `stun:` отдаётся всегда (не требует секрета); `turn:/turns:` отдаётся с credentials, если coturn включён в конфиге.
 5. (Опционально) кэш ответа по токену на `TURN_TTL - margin`, чтобы не генерить credentials на каждый вызов.
