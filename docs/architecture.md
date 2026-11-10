@@ -2285,7 +2285,9 @@ webrtc_answer
 ice_candidate
 ```
 
-FastAPI только пересылает signaling messages.
+Application проверяет membership sender/target в одной комнате, затем
+FastAPI/gateway только пересылает signaling messages. SDP и ICE не
+сохраняются и не логируются.
 
 Видео:
 

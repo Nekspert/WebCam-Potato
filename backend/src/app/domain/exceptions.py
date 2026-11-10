@@ -58,6 +58,12 @@ class InvalidCursorPositionError(DomainError):
     code = "VALIDATION_ERROR"
 
 
+class InvalidWebRtcSignalError(DomainError):
+    """A WebRTC signaling frame has an unsupported type or payload shape."""
+
+    code = "VALIDATION_ERROR"
+
+
 class UsernameTakenError(DomainError):
     """Username is already taken by another player."""
 

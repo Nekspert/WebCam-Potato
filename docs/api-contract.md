@@ -52,7 +52,7 @@
 
 | Слой | Файл | Что содержит | Знает про HTTP? |
 |------|------|--------------|----------------|
-| **Domain** | `domain/exceptions.py` | Бизнес-правила: `InvalidUsernameError`, `UsernameTakenError`, `RoomFullError`, `RoomClosedError`, `NotInRoomError`, `InvalidRoomStateError` | Нет |
+| **Domain** | `domain/exceptions.py` | Бизнес-правила и validation: `InvalidUsernameError`, `InvalidRoomCodeError`, `InvalidPlayerIdError`, `InvalidMatchIdError`, `InvalidFinishReasonError`, `InvalidAvatarModeError`, `InvalidCursorPositionError`, `InvalidWebRtcSignalError`, `UsernameTakenError`, `RoomFullError`, `RoomClosedError`, `NotInRoomError`, `InvalidRoomStateError` | Нет |
 | **Application** | `application/exceptions.py` | Прикладные: `NotFoundError`, `RoomNotFoundError`, `AlreadyInRoomError`, `TooManyRequestsError`, `ForbiddenError`, `UnauthenticatedError`, `JoinTimeoutError` | Нет |
 | **Core** | `core/security.py` | Технические: `TokenError`, `SigningKeysMissingError` | Нет |
 | **Presentation** | `presentation/errors.py` | Маппинг: `ERROR_TO_HTTP_STATUS`, `ERROR_TO_WS_CLOSE_CODE` + exception handlers, MRO-поиск и fallback | **Да** |
@@ -613,6 +613,8 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 | `webrtc_*` | `VALIDATION_ERROR` | — | битый payload |
 | `webrtc_*` | `NOT_IN_ROOM` | 4403 | игрок не в комнате |
 | `webrtc_*` | `FORBIDDEN` | 4403 | `to` не участник этой комнаты |
+| `webrtc_*` | `ROOM_NOT_FOUND` | 4404 | комнаты нет или она удалена |
+| `webrtc_*` | `ROOM_CLOSED` | 4409 | матч уже завершён, signaling больше не принимается |
 | `leave_room` | — | 1000 | идемпотентен: повторный `leave_room` — no-op, соединение закрывается штатно |
 | `reconnect` | `UNAUTHENTICATED` | 4401 | неизвестный `player_id` |
 | `reconnect` | `ROOM_NOT_FOUND` | 4404 | комнаты нет, истекла или `finished`, либо матч не идёт |

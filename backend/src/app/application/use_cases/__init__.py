@@ -11,6 +11,7 @@ from .handle_reconnect import HandleReconnectUseCase
 from .join_room import JoinRoomUseCase
 from .leave_room import LeaveRoomUseCase
 from .process_cursor_move import ProcessCursorMoveUseCase
+from .relay_webrtc_signal import RelayWebRtcSignalUseCase
 from .run_match_loop import RunMatchLoopUseCase
 from .set_ready import SetReadyUseCase
 from .start_match import StartMatchUseCase
@@ -29,6 +30,7 @@ __all__ = [
     "JoinRoomUseCase",
     "LeaveRoomUseCase",
     "ProcessCursorMoveUseCase",
+    "RelayWebRtcSignalUseCase",
     "RunMatchLoopUseCase",
     "SetReadyUseCase",
     "StartMatchUseCase",
