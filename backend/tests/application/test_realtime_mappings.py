@@ -15,6 +15,7 @@ from app.application.dto.realtime.mappings import (
     ready_changed,
     respawn,
     room_joined,
+    webrtc_signal,
 )
 from app.core.config import GameRulesConfig
 from app.domain.entities import Match, Player, Room
@@ -306,3 +307,16 @@ def test_player_joined_payload_has_exact_contract_key_set() -> None:
         "username": "bob",
         "avatar_mode": "avatar",
     }
+
+
+def test_webrtc_mapping_overwrites_sender_and_never_forwards_recipient() -> None:
+    sender = PlayerId.generate()
+
+    event = webrtc_signal(
+        RealtimeEventType.WEBRTC_OFFER,
+        sender,
+        {"sdp": "offer", "from": "spoofed", "to": "another-player"},
+    )
+
+    assert event.type is RealtimeEventType.WEBRTC_OFFER
+    assert event.data == {"from": sender.value, "sdp": "offer"}

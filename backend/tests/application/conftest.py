@@ -19,6 +19,7 @@ from app.application.use_cases import (
     JoinRoomUseCase,
     LeaveRoomUseCase,
     ProcessCursorMoveUseCase,
+    RelayWebRtcSignalUseCase,
     RunMatchLoopUseCase,
     SetReadyUseCase,
     StartMatchUseCase,
@@ -480,4 +481,15 @@ def process_cursor_move(
         _limiter=rate_limiter,
         _clock=clock,
         _rules=match_rules,
+    )
+
+
+@pytest.fixture()
+def relay_webrtc_signal(
+    room_repository: FakeRoomRepository,
+    realtime_gateway: FakeRealtimeGateway,
+) -> RelayWebRtcSignalUseCase:
+    return RelayWebRtcSignalUseCase(
+        _rooms=room_repository,
+        _realtime_gateway=realtime_gateway,
     )
