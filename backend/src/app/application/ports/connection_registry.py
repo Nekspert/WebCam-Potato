@@ -40,7 +40,9 @@ class ConnectionRegistry(Protocol):
         now: dt.datetime,
     ) -> object | None: ...
 
-    def touch(self, room_code: RoomCode, player_id: PlayerId, *, now: dt.datetime) -> bool: ...
+    def touch(
+        self, room_code: RoomCode, player_id: PlayerId, *, now: dt.datetime
+    ) -> bool: ...
 
     def remove(
         self, room_code: RoomCode, player_id: PlayerId, *, connection: object

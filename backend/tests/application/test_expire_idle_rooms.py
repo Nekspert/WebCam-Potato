@@ -55,7 +55,7 @@ class _SnapshotRoomRepository(FakeRoomRepository):
         self.snapshot: list[RoomRecord] = []
 
     def freeze(self, room: Room) -> None:
-        self.snapshot.append(self._to_record(room))
+        self.snapshot.append(self.record_of(room))
 
     async def find_expired(self, now: dt.datetime) -> list[RoomRecord]:
         return list(self.snapshot)

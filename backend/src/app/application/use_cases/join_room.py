@@ -125,9 +125,7 @@ class JoinRoomUseCase:
 
         await self._rooms.save(room)
         await self._send_room_joined(room, player_id)
-        await self._realtime_gateway.broadcast(
-            code, mappings.player_joined(member)
-        )
+        await self._realtime_gateway.broadcast(code, mappings.player_joined(member))
 
     @staticmethod
     def _parse_avatar_mode(raw: str) -> AvatarMode:

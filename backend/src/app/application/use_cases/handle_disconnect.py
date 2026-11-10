@@ -66,9 +66,7 @@ class HandleDisconnectUseCase:
         code = RoomCode(command.room_code)
         player_id = PlayerId(command.player_id)
 
-        if not self._connections.remove(
-            code, player_id, connection=command.connection
-        ):
+        if not self._connections.remove(code, player_id, connection=command.connection):
             # superseded or already processed socket: the live reconnection
             # (if any) owns the slot, so this close changes nothing (KC-D3)
             return
@@ -85,9 +83,7 @@ class HandleDisconnectUseCase:
             return  # the sweeper owns the expired lobby and its sockets
 
         if room.is_waiting:
-            await self._remove_from_waiting_room(
-                room, code, player_id, command.reason
-            )
+            await self._remove_from_waiting_room(room, code, player_id, command.reason)
             return
 
         await self._disconnect_during_match(code, player_id, command.reason)
@@ -120,9 +116,7 @@ class HandleDisconnectUseCase:
                 )
             )
             await self._rooms.delete(code)
-            await self._realtime_gateway.close_room(
-                code, reason=RoomCloseReason.SERVER
-            )
+            await self._realtime_gateway.close_room(code, reason=RoomCloseReason.SERVER)
             return
 
         grace_sec = self._rules.grace_reconnect

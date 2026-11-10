@@ -204,7 +204,7 @@ class FakeRoomRepository:
         self.active_lookups.append(player_id)
         return self.active_room
 
-    def _to_record(self, room: Room) -> RoomRecord:
+    def record_of(self, room: Room) -> RoomRecord:
         return RoomRecord(
             code=room.code,
             host_player_id=room.host_player_id,
@@ -226,7 +226,7 @@ class FakeRoomRepository:
     async def create(self, room: Room) -> RoomRecord:
         self.created.append(room)
 
-        room_record = self._to_record(room)
+        room_record = self.record_of(room)
         self.room_records[room.code.value] = room_record
         self.room_aggregates[room.code.value] = room
         self.active_room = room_record
@@ -236,7 +236,7 @@ class FakeRoomRepository:
     async def save(self, room: Room) -> RoomRecord:
         self.saved_rooms.append(room)
 
-        room_record = self._to_record(room)
+        room_record = self.record_of(room)
         self.room_records[room.code.value] = room_record
         self.room_aggregates[room.code.value] = room
 
@@ -244,7 +244,7 @@ class FakeRoomRepository:
 
     async def find_expired(self, now: datetime) -> list[RoomRecord]:
         return [
-            self._to_record(room)
+            self.record_of(room)
             for room in self.room_aggregates.values()
             if room.is_waiting and room.expires_at <= now
         ]
@@ -255,7 +255,7 @@ class FakeRoomRepository:
         if room is None or not room.is_running:
             return
         room.close()
-        self.room_records[code.value] = self._to_record(room)
+        self.room_records[code.value] = self.record_of(room)
 
     async def delete(self, code: RoomCode) -> None:
         self.deleted.append(code)
@@ -338,7 +338,9 @@ class FakeLeaderboardRepository:
         self.top_calls.append(limit)
         ordered = sorted(self.entries, key=lambda entry: (-entry.wins, entry.losses))
         items = ordered if len(ordered) <= limit else ordered[:limit]
-        total = len(self.entries) if self.total_override is None else self.total_override
+        total = (
+            len(self.entries) if self.total_override is None else self.total_override
+        )
         return LeaderboardPage(items=items, total=total)
 
 
@@ -430,7 +432,9 @@ class FakeConnectionRegistry:
         cutoff = now - timedelta(seconds=timeout_sec)
         return [
             ConnectionRef(
-                room_code=RoomCode(room_key), player_id=PlayerId(player_key), handle=handle
+                room_code=RoomCode(room_key),
+                player_id=PlayerId(player_key),
+                handle=handle,
             )
             for (room_key, player_key), (handle, last_seen) in self.entries.items()
             if last_seen <= cutoff
@@ -439,7 +443,9 @@ class FakeConnectionRegistry:
     def list_room(self, room_code: RoomCode) -> list[ConnectionRef]:
         return [
             ConnectionRef(
-                room_code=RoomCode(room_key), player_id=PlayerId(player_key), handle=handle
+                room_code=RoomCode(room_key),
+                player_id=PlayerId(player_key),
+                handle=handle,
             )
             for (room_key, player_key), (handle, _seen) in self.entries.items()
             if room_key == room_code.value

@@ -15,6 +15,7 @@ from app.application.use_cases import (
     GetRoomUseCase,
     HandleDisconnectUseCase,
     HandleHeartbeatUseCase,
+    HandleReconnectUseCase,
     JoinRoomUseCase,
     LeaveRoomUseCase,
     ProcessCursorMoveUseCase,
@@ -392,6 +393,27 @@ def delete_room(
         _realtime_gateway=realtime_gateway,
         _finish_match=finish_match,
         _autostart=start_scheduler,
+    )
+
+
+@pytest.fixture()
+def handle_reconnect(
+    room_repository: FakeRoomRepository,
+    player_repository: FakePlayerRepository,
+    match_store: FakeMatchStore,
+    connection_registry: FakeConnectionRegistry,
+    grace_scheduler: FakeGraceScheduler,
+    clock: FakeClock,
+    realtime_gateway: FakeRealtimeGateway,
+) -> HandleReconnectUseCase:
+    return HandleReconnectUseCase(
+        _rooms=room_repository,
+        _players=player_repository,
+        _match_store=match_store,
+        _connections=connection_registry,
+        _grace=grace_scheduler,
+        _clock=clock,
+        _realtime_gateway=realtime_gateway,
     )
 
 

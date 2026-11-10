@@ -84,7 +84,9 @@ def match_resumed(players: Sequence[RoomPlayerRecord]) -> RealtimeEvent:
     )
 
 
-def player_disconnected(player_id: PlayerId, reason: str, grace_sec: int) -> RealtimeEvent:
+def player_disconnected(
+    player_id: PlayerId, reason: str, grace_sec: int
+) -> RealtimeEvent:
     """Serialize ``player_disconnected`` (§2.4, FR-13): grace window starts."""
 
     return RealtimeEvent(

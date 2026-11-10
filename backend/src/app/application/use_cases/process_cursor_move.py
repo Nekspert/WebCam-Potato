@@ -46,9 +46,7 @@ class ProcessCursorMoveUseCase:
     _clock: Clock
     _rules: GameRulesConfig
 
-    async def execute(
-        self, command: ProcessCursorMoveCommand
-    ) -> CursorInputResult:
+    async def execute(self, command: ProcessCursorMoveCommand) -> CursorInputResult:
         code = RoomCode(command.room_code)
         player_id = PlayerId(command.player_id)
 

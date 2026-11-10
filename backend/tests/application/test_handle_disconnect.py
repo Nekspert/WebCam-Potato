@@ -141,9 +141,9 @@ async def test_waiting_disconnect_removes_member_and_broadcasts_player_left(
     assert event.data["player_id"] == alice.id.value
     assert event.data["reason"] == "left"
 
-    assert [ref.player_id for ref in connection_registry.list_room(joined_room.code)] == [
-        bob.id
-    ]
+    assert [
+        ref.player_id for ref in connection_registry.list_room(joined_room.code)
+    ] == [bob.id]
     assert grace_scheduler.pending == {}
     assert start_scheduler.canceled == []
     assert room_repository.deleted == []
@@ -446,9 +446,7 @@ async def test_expired_waiting_room_is_left_to_the_sweeper(
     clock.set(joined_room.expires_at)
     alice = joined_room.players[0]
 
-    await handle_disconnect_use_case.execute(
-        _command(joined_room, alice.id.value)
-    )
+    await handle_disconnect_use_case.execute(_command(joined_room, alice.id.value))
 
     # the slot is released, but the expired lobby is the sweeper's to close
     assert len(connection_registry.list_room(joined_room.code)) == 1

@@ -43,9 +43,7 @@ def _waiting_room() -> Room:
     return room
 
 
-def _running_room(
-    match_store: FakeMatchStore, match_rules: GameRulesConfig
-) -> Room:
+def _running_room(match_store: FakeMatchStore, match_rules: GameRulesConfig) -> Room:
     room = _waiting_room()
     for player in room.players:
         room.mark_ready(player.id, True)
@@ -79,7 +77,9 @@ async def test_silent_waiting_member_is_closed_idle_and_removed(
     alice, bob = room.players
     timeout = dt.timedelta(seconds=match_rules.heartbeat_timeout)
     # alice is silent for exactly heartbeat_timeout: the boundary is inclusive
-    connection_registry.add(room.code, alice.id, _socket(room, alice.id), now=NOW - timeout)
+    connection_registry.add(
+        room.code, alice.id, _socket(room, alice.id), now=NOW - timeout
+    )
     connection_registry.add(room.code, bob.id, _socket(room, bob.id), now=NOW)
     clock.set(NOW)
 
@@ -138,7 +138,9 @@ async def test_touch_postpones_idle_close(
     room_repository.seed_aggregate(room)
     alice, bob = room.players
     timeout = dt.timedelta(seconds=match_rules.heartbeat_timeout)
-    connection_registry.add(room.code, alice.id, _socket(room, alice.id), now=NOW - timeout)
+    connection_registry.add(
+        room.code, alice.id, _socket(room, alice.id), now=NOW - timeout
+    )
     connection_registry.add(room.code, bob.id, _socket(room, bob.id), now=NOW)
     # any inbound frame from alice (a ping) refreshes last_seen (presentation)
     connection_registry.touch(room.code, alice.id, now=NOW - dt.timedelta(seconds=1))

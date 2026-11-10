@@ -80,7 +80,9 @@ class _RoomStateAtBroadcast(FakeRealtimeGateway):
         self.states_at_frames: list[RoomState] = []
 
     async def broadcast(self, room_code: RoomCode, event: RealtimeEvent) -> None:
-        self.states_at_frames.append(self._rooms.room_aggregates[self._code.value].state)
+        self.states_at_frames.append(
+            self._rooms.room_aggregates[self._code.value].state
+        )
         await super().broadcast(room_code, event)
 
 
@@ -214,7 +216,9 @@ async def test_forfeit_gives_win_to_the_player_who_stayed(
 ) -> None:
     alice, bob = active_match.player_ids
 
-    await finish_match_use_case.execute(_command(active_match, "forfeit", player_id=alice.value))
+    await finish_match_use_case.execute(
+        _command(active_match, "forfeit", player_id=alice.value)
+    )
 
     assert len(match_repository.saved) == 1
     assert player_repository.stats_calls == [(bob, 1, 0), (alice, 0, 1)]
@@ -336,7 +340,9 @@ async def test_stats_failure_keeps_saved_match_and_has_no_retry(
     assert realtime_gateway.broadcasts == []  # frame never sent
 
     player_repository.stats_error = None
-    await finish_match_use_case.execute(_command(active_match, "timer"))  # match already claimed
+    await finish_match_use_case.execute(
+        _command(active_match, "timer")
+    )  # match already claimed
 
     assert len(match_repository.saved) == 1  # no retry happened
     assert realtime_gateway.broadcasts == []

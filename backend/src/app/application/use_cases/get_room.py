@@ -45,7 +45,10 @@ class GetRoomUseCase:
 
         # TTL is a liveness rule for WAITING lobbies only; a running match is
         # allowed to outlive ``expires_at`` and must still be visible.
-        if record.status == RoomState.WAITING and record.expires_at <= self._clock.now():
+        if (
+            record.status == RoomState.WAITING
+            and record.expires_at <= self._clock.now()
+        ):
             raise RoomNotFoundError(
                 message="Room not found",
                 details={"room_code": code.value},

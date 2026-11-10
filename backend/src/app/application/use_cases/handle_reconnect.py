@@ -63,7 +63,9 @@ class HandleReconnectUseCase:
 
         record = await self._rooms.find_by_code(code)
         if record is None or record.status is RoomState.FINISHED:
-            raise RoomNotFoundError(message="Room not found", details={"room_code": code.value})
+            raise RoomNotFoundError(
+                message="Room not found", details={"room_code": code.value}
+            )
         if record.status is RoomState.WAITING:
             if record.expires_at <= self._clock.now():
                 raise RoomNotFoundError(
