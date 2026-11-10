@@ -557,7 +557,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 
 - Токен передаётся **query-параметром** (браузерные WS не поддерживают заголовки). См. KC-A4 (утечка токена в логи — рекомендация short-lived token).
 - При отсутствующем/невалидном токене сервер принимает WS и сразу отправляет `error{UNAUTHENTICATED}` + close `4401`: браузер не показывает тело HTTP-ответа на failed upgrade, поэтому причина должна быть видна в WS.
-- Первое сообщение клиента обязано быть `join_room` в течение **5 сек** (`join_room_timeout`), иначе сервер отправляет `error{JOIN_TIMEOUT}` и закрывает с кодом `4408`. `4401` остаётся только для auth: клиент не должен путать «плохой токен» и «не прислал join_room».
+- Первое сообщение клиента обязано быть `join_room` (или `reconnect`, §2.3) в течение **5 сек** (`join_room_timeout`), иначе сервер отправляет `error{JOIN_TIMEOUT}` и закрывает с кодом `4408`. `4401` остаётся только для auth: клиент не должен путать «плохой токен» и «не прислал join_room».
 - WS close-коды приложения: `1000` normal, `4001` idle-timeout, `4401` auth, `4403` forbidden, `4404` not found, `4408` join timeout, `4409` join conflict (full/closed/invalid state/username taken/already in room), `4429` rate limit, `4500` server error. Полный набор и правило error-before-close — §0.3.
 
 ### 2.2 Конверт сообщения
@@ -586,6 +586,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 | `webrtc_answer` | `{ "to": "player_id", "sdp": "..." }` | то же |
 | `ice_candidate` | `{ "to": "player_id", "candidate": { ... } }` | то же |
 | `leave_room` | `{}` | явный выход (KC-D2) |
+| `reconnect` | `{}` | возврат в идущий матч после обрыва (FR-19, KC-D3); только `running`-комната, игрок — участник. В лобби — `join_room` |
 
 **Ошибки по кадрам и дедлайнам.** `—` в колонке close означает, что соединение остаётся открытым; error-кадр всё равно отправляется. Для terminal-ошибок сначала error, затем close (§0.3).
 
@@ -613,6 +614,10 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 | `webrtc_*` | `NOT_IN_ROOM` | 4403 | игрок не в комнате |
 | `webrtc_*` | `FORBIDDEN` | 4403 | `to` не участник этой комнаты |
 | `leave_room` | — | 1000 | идемпотентен: повторный `leave_room` — no-op, соединение закрывается штатно |
+| `reconnect` | `UNAUTHENTICATED` | 4401 | неизвестный `player_id` |
+| `reconnect` | `ROOM_NOT_FOUND` | 4404 | комнаты нет, истекла или `finished`, либо матч не идёт |
+| `reconnect` | `INVALID_ROOM_STATE` | 4409 | комната в лобби (`waiting`): используйте `join_room` |
+| `reconnect` | `NOT_IN_ROOM` | 4403 | игрок не участник комнаты |
 | неизвестный `type` / битый JSON | `VALIDATION_ERROR` | — | повторный abuse → `TOO_MANY_REQUESTS` + `4429` |
 
 **Идемпотентность `join_room`.** Повторный `join_room` тем же `player_id` в ту же комнату возвращает `room_joined` с текущим состоянием и **не** рассылает повторный `player_joined`; это не `USERNAME_TAKEN` и не `ALREADY_IN_ROOM`. `ALREADY_IN_ROOM` — только если игрок уже в другой активной комнате. `player_id` берётся из JWT, а не из кадра, поэтому подменить его нельзя.
@@ -632,7 +637,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 | `respawn` | `{ "potato": {"x":0.5,"y":0.5}, "delay_ms": 800 }` | респавн картошки в центре |
 | `match_finished` | см. 2.7 | результат уже сохранён (или forfeit). В БД `matches.finish_reason` фиксирует `timer \| forfeit`, чтобы draw/forfeit не были неразличимы (см. §2.7, арх. §7); `aborted` в БД не пишется |
 | `player_disconnected` | `{ "player_id", "reason": "left" \| "timeout", "grace_sec": 10 }` | FR-13 |
-| `match_resumed` | `{ "players": [...] }` | переподключение успешно (FR-19) |
+| `match_resumed` | `{ "players": [{"player_id","username","avatar_mode"}, ...] }` | переподключение успешно (FR-19); уходит **всей комнате** (соперник получил `player_disconnected` и ждёт развязки). Вернувшемуся дополнительно адресно: `game_started` (раскладка с тем же `match_id`) и `game_state` (свежий снапшот, KC-SYNC1) |
 | `room_closed` | `{ "reason": "host_deleted" \| "timeout" \| "server" }` | комната закрыта |
 | `quest_updated` | **v2** — `{ "quest_id", "progress", "completed" }` | FR-16/17 (см. раздел 7) |
 | `error` | `{ "code", "message", "details": {} }` | terminal close предваряется error-кадром (кроме `1000`/`4001`); `VALIDATION_ERROR` — non-terminal; `details` — объект |
@@ -804,7 +809,7 @@ GET /api/v1/ws/{room_code}?token=<JWT>
 ### D. Дисконнект/переподключение
 - **KC-D1** — ragequit/таймаут (15 с): соперник получает `player_disconnected`, через grace → `match_finished{reason:forfeit}`, оставшийся — победа (FR-13, R-09).
 - **KC-D2** — явный `leave_room` в `waiting`-лобби → `player_left{reason:"left"}`, без forfeit-пиналти. В `running` явный выход означает отказ от продолжения: немедленный `forfeit` **без grace** (переподключение не подразумевается), соперник получает `match_finished{reason:"forfeit"}`. Соединение выходящего закрывается штатно (`1000`); повторный `leave_room` — no-op без error-кадра.
-- **KC-D3** — переподключение тем же player_id в течение grace → `match_resumed`, счёт/время продолжаются (FR-19).
+- **KC-D3** — переподключение тем же player_id в течение grace → `match_resumed`, счёт/время продолжаются (FR-19). Кадр `reconnect` регистрирует новый сокет и отменяет дедлайн грейса; если у игрока ещё был открыт старый сокет (второе окно), он вытесняется и закрывается `1000` без error-кадра. Поздний close вытесненного сокета ничего не меняет.
 - **KC-D4** — оба игрока ушли → комната закрывается (abort), матч не сохраняется.
 
 ### L. Лидерборд

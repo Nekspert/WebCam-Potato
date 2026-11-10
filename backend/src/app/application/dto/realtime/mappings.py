@@ -1,6 +1,7 @@
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 from app.application.dto.read_models import PlayerRecord
+from app.application.dto.read_models.room_player_record import RoomPlayerRecord
 from app.application.dto.realtime import RealtimeEvent, RealtimeEventType
 from app.domain.entities import Match, Room
 from app.domain.events import GoalScored, Respawn
@@ -62,6 +63,24 @@ def player_left(player_id: PlayerId, reason: str) -> RealtimeEvent:
     return RealtimeEvent(
         type=RealtimeEventType.PLAYER_LEFT,
         data={"player_id": player_id.value, "reason": reason},
+    )
+
+
+def match_resumed(players: Sequence[RoomPlayerRecord]) -> RealtimeEvent:
+    """Serialize ``match_resumed`` (§2.4, FR-19): the roster after a return."""
+
+    return RealtimeEvent(
+        type=RealtimeEventType.MATCH_RESUMED,
+        data={
+            "players": [
+                {
+                    "player_id": player.player_id.value,
+                    "username": player.username.value,
+                    "avatar_mode": player.avatar_mode.value,
+                }
+                for player in players
+            ],
+        },
     )
 
 

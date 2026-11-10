@@ -188,7 +188,7 @@ timer = 0 (elapsed ≥ match_duration)
 ## 11. Дисконнект / переподключение / abort (KC-D1…D4)
 
 - Обрыв WS **или** молчание ≥ `heartbeat_timeout` (15 с ≈ 3 пропущенных `ping`) → сервер закрывает соединение close `4001` и шлёт сопернику `player_disconnected { reason: "timeout", grace_sec: 10 }`; матч **не** ставится на паузу (время и счёт идут). Причина `timeout` — у idle-закрытия, `left` — у обычного обрыва.
-- Возврат тем же `player_id` за `grace_reconnect` → `match_resumed`, игра продолжается (FR-19).
+- Возврат тем же `player_id` за `grace_reconnect` кадром `reconnect` → `match_resumed` всей комнате, вернувшемуся — раскладка и снапшот; игра продолжается (FR-19).
 - Не вернулся за grace → `forfeit`: оставшемуся победа, `match_finished { reason: "forfeit" }`.
 - Явный `leave_room` до старта/в лобби → `player_left`, без штрафа; в `running` — немедленный `forfeit` без grace (явный выход = отказ от переподключения).
 - Оба ушли / host закрыл комнату → `abort()`: `match_finished { reason: "aborted" }`, матч не сохраняется.

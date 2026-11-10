@@ -398,6 +398,7 @@ WebSocket:
   LeaveRoomUseCase
   ProcessCursorMoveUseCase
   RelayWebRtcSignalUseCase
+  HandleReconnectUseCase
 
 Управляющие (таймер / игровой цикл / фоновые задачи, без транспорта):
   StartMatchUseCase
@@ -406,7 +407,6 @@ WebSocket:
   ExpireIdleRoomsUseCase
   HandleHeartbeatUseCase   (idle-sweep, каждые heartbeat_interval)
   HandleDisconnectUseCase
-  HandleReconnectUseCase
 ```
 
 Все внешние зависимости application описаны протоколами в `application/ports/`; application не импортирует infrastructure/presentation, domain не импортирует application. Полный каталог портов и их статус — `use-case-coverage.md` §5.1 и Этап 6 ниже.

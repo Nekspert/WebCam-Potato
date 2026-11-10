@@ -8,6 +8,7 @@ from .handle_disconnect import HandleDisconnectCommand
 from .join_room import JoinRoomCommand
 from .leave_room import LeaveRoomCommand
 from .process_cursor_move import ProcessCursorMoveCommand
+from .reconnect import ReconnectCommand
 from .set_ready import SetReadyCommand
 from .start_match import StartMatchCommand
 
@@ -22,6 +23,7 @@ __all__ = [
     "JoinRoomCommand",
     "LeaveRoomCommand",
     "ProcessCursorMoveCommand",
+    "ReconnectCommand",
     "SetReadyCommand",
     "StartMatchCommand",
 ]
