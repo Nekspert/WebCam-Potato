@@ -179,6 +179,7 @@ class FakeRoomRepository:
         self.code_lookups: list[RoomCode] = []
         self.for_update_lookups: list[RoomCode] = []
         self.deleted: list[RoomCode] = []
+        self.finished_marks: list[RoomCode] = []
         self.created: list[Room] = []
         self.saved_rooms: list[Room] = []
 
@@ -247,6 +248,14 @@ class FakeRoomRepository:
             for room in self.room_aggregates.values()
             if room.is_waiting and room.expires_at <= now
         ]
+
+    async def mark_finished(self, code: RoomCode) -> None:
+        self.finished_marks.append(code)
+        room = self.room_aggregates.get(code.value)
+        if room is None or not room.is_running:
+            return
+        room.close()
+        self.room_records[code.value] = self._to_record(room)
 
     async def delete(self, code: RoomCode) -> None:
         self.deleted.append(code)

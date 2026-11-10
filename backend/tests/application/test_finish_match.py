@@ -5,18 +5,20 @@ import pytest
 
 from app.application.dto.commands import FinishMatchCommand
 from app.application.dto.read_models import PlayerRecord
-from app.application.dto.realtime import RealtimeEventType
+from app.application.dto.realtime import RealtimeEvent, RealtimeEventType
 from app.application.use_cases import FinishMatchUseCase
 from app.core.config import GameRulesConfig
 from app.domain.entities import Match, Player, Room
-from app.domain.enums import AvatarMode
+from app.domain.enums import AvatarMode, RoomState
 from app.domain.exceptions import InvalidRoomStateError
-from app.domain.value_objects import PlayerId, Username
+from app.domain.value_objects import PlayerId, RoomCode, Username
 from tests.application.fakes import (
+    FakeClock,
     FakeMatchRepository,
     FakeMatchStore,
     FakePlayerRepository,
     FakeRealtimeGateway,
+    FakeRoomRepository,
 )
 
 pytestmark = pytest.mark.unit
@@ -51,6 +53,80 @@ def _payload(realtime_gateway: FakeRealtimeGateway, match: Match) -> dict:
     assert code == match.room_code
     assert event.type == RealtimeEventType.MATCH_FINISHED
     return event.data
+
+
+def _running_room_for(match: Match) -> Room:
+    room = Room.create(
+        Player(username=Username("alice")),
+        avatar_mode=AvatarMode.WEBCAM,
+        ttl=dt.timedelta(minutes=6),
+        code=match.room_code,
+        created_at=NOW,
+    )
+    room.add_player(Player(username=Username("bob")), avatar_mode=AvatarMode.AVATAR)
+    for player in room.players:
+        room.mark_ready(player.id, True)
+    room.start_match(now=NOW)
+    return room
+
+
+class _RoomStateAtBroadcast(FakeRealtimeGateway):
+    """Captures the room's state at the moment each frame goes out."""
+
+    def __init__(self, rooms: FakeRoomRepository, code: RoomCode) -> None:
+        super().__init__()
+        self._rooms = rooms
+        self._code = code
+        self.states_at_frames: list[RoomState] = []
+
+    async def broadcast(self, room_code: RoomCode, event: RealtimeEvent) -> None:
+        self.states_at_frames.append(self._rooms.room_aggregates[self._code.value].state)
+        await super().broadcast(room_code, event)
+
+
+@pytest.mark.asyncio
+async def test_match_end_finishes_its_room_before_the_frame(
+    player_repository: FakePlayerRepository,
+    match_repository: FakeMatchRepository,
+    match_store: FakeMatchStore,
+    room_repository: FakeRoomRepository,
+    clock: FakeClock,
+    active_match: Match,
+) -> None:
+    room = _running_room_for(active_match)
+    room_repository.seed_aggregate(room)
+    gateway = _RoomStateAtBroadcast(room_repository, active_match.room_code)
+    use_case = FinishMatchUseCase(
+        _players=player_repository,
+        _matches=match_repository,
+        _match_store=match_store,
+        _rooms=room_repository,
+        _clock=clock,
+        _realtime_gateway=gateway,
+    )
+
+    await use_case.execute(_command(active_match, "timer"))
+
+    # a client that answers match_finished with join must get ROOM_CLOSED
+    assert room_repository.finished_marks == [active_match.room_code]
+    assert room.is_finished
+    assert gateway.states_at_frames == [RoomState.FINISHED]
+
+
+@pytest.mark.asyncio
+async def test_aborted_match_also_finishes_its_room(
+    finish_match_use_case: FinishMatchUseCase,
+    room_repository: FakeRoomRepository,
+    active_match: Match,
+) -> None:
+    room = _running_room_for(active_match)
+    room_repository.seed_aggregate(room)
+
+    await finish_match_use_case.execute(_command(active_match, "aborted"))
+
+    # aborted is never persisted, but the room still stops being a live match
+    assert room.is_finished
+    assert room_repository.saved_rooms == []
 
 
 def _player_frame(payload: dict, player_id: PlayerId) -> dict:

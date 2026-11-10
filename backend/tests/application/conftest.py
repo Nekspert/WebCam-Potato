@@ -256,6 +256,7 @@ def finish_match_use_case(
     player_repository: FakePlayerRepository,
     match_repository: FakeMatchRepository,
     match_store: FakeMatchStore,
+    room_repository: FakeRoomRepository,
     clock: FakeClock,
     realtime_gateway: FakeRealtimeGateway,
 ) -> FinishMatchUseCase:
@@ -263,6 +264,7 @@ def finish_match_use_case(
         _players=player_repository,
         _matches=match_repository,
         _match_store=match_store,
+        _rooms=room_repository,
         _clock=clock,
         _realtime_gateway=realtime_gateway,
     )
