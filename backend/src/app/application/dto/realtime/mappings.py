@@ -48,6 +48,29 @@ def player_joined(member: RoomMember) -> RealtimeEvent:
     )
 
 
+def webrtc_signal(
+    signal_type: RealtimeEventType,
+    sender_id: PlayerId,
+    payload: Mapping[str, object],
+) -> RealtimeEvent:
+    """Serialize one validated signaling message without trusting wire ids.
+
+    ``from`` is always derived from the authenticated sender. The recipient
+    is a gateway address, not part of the forwarded event, so a client can
+    never spoof either endpoint in the peer's frame.
+    """
+
+    if signal_type in {
+        RealtimeEventType.WEBRTC_OFFER,
+        RealtimeEventType.WEBRTC_ANSWER,
+    }:
+        data = {"from": sender_id.value, "sdp": payload["sdp"]}
+    else:
+        data = {"from": sender_id.value, "candidate": payload["candidate"]}
+
+    return RealtimeEvent(type=signal_type, data=data)
+
+
 def ready_changed(player_id: PlayerId, ready: bool) -> RealtimeEvent:
     """Serialize ``ready_changed`` (§2.4)."""
 

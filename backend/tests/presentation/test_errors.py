@@ -14,11 +14,14 @@ from app.application.exceptions import (
 from app.domain.enums import FinishReason
 from app.domain.exceptions import (
     DomainError,
+    InvalidAvatarModeError,
+    InvalidCursorPositionError,
     InvalidFinishReasonError,
     InvalidMatchIdError,
     InvalidPlayerIdError,
     InvalidRoomCodeError,
     InvalidRoomStateError,
+    InvalidWebRtcSignalError,
     RoomClosedError,
     UsernameTakenError,
 )
@@ -159,6 +162,9 @@ def test_invalid_finish_reason_is_validation_error(client: TestClient) -> None:
         InvalidPlayerIdError(),
         InvalidMatchIdError(),
         InvalidFinishReasonError(),
+        InvalidAvatarModeError(),
+        InvalidCursorPositionError(),
+        InvalidWebRtcSignalError(),
     ],
 )
 def test_identifier_validation_errors_are_422(error: DomainError) -> None:

@@ -9,6 +9,7 @@ from .join_room import JoinRoomCommand
 from .leave_room import LeaveRoomCommand
 from .process_cursor_move import ProcessCursorMoveCommand
 from .reconnect import ReconnectCommand
+from .relay_webrtc_signal import RelayWebRtcSignalCommand
 from .set_ready import SetReadyCommand
 from .start_match import StartMatchCommand
 
@@ -24,6 +25,7 @@ __all__ = [
     "LeaveRoomCommand",
     "ProcessCursorMoveCommand",
     "ReconnectCommand",
+    "RelayWebRtcSignalCommand",
     "SetReadyCommand",
     "StartMatchCommand",
 ]
