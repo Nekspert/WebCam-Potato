@@ -15,7 +15,7 @@ from app.application.ports import (
     StartScheduler,
 )
 from app.application.use_cases.finish_match import FinishMatchUseCase
-from app.domain.enums import FinishReason, RoomState
+from app.domain.enums import FinishReason
 from app.domain.value_objects import PlayerId, RoomCode
 
 
@@ -43,23 +43,22 @@ class DeleteRoomUseCase:
         if await self._players.find_by_id(player_id) is None:
             raise UnauthenticatedError(message="Unknown player identity")
 
-        record = await self._rooms.find_by_code(code)
-        if record is None or record.status == RoomState.FINISHED:
+        # decided under the room lock: a match that starts between a plain read
+        # and the delete would otherwise run on, without its room
+        room = await self._rooms.find_by_code_for_update(code)
+        if room is None or room.is_finished:
             raise RoomNotFoundError(
                 message="Room not found",
                 details={"room_code": code.value},
             )
 
-        if (
-            record.status == RoomState.WAITING
-            and record.expires_at <= self._clock.now()
-        ):
+        if room.is_waiting and room.expires_at <= self._clock.now():
             raise RoomNotFoundError(
                 message="Room not found",
                 details={"room_code": code.value},
             )
 
-        if record.host_player_id != player_id:
+        if room.host_player_id != player_id:
             raise ForbiddenError(
                 message="Player does not have the right to perform this action",
                 details={"player_id": player_id.value},
@@ -68,7 +67,7 @@ class DeleteRoomUseCase:
         # the room is mere: its pending autostart deadline must not survive
         self._autostart.cancel(code)
 
-        if record.status == RoomState.RUNNING:
+        if room.is_running:
             await self._finish_match.execute(
                 FinishMatchCommand(room_code=code.value, reason=FinishReason.ABORTED)
             )

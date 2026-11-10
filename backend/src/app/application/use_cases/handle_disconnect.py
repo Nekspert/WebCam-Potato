@@ -2,7 +2,6 @@ from dataclasses import dataclass
 
 from app.application.dto.commands import FinishMatchCommand, HandleDisconnectCommand
 from app.application.dto.realtime import RoomCloseReason, mappings
-from app.application.exceptions import RoomNotFoundError
 from app.application.ports import (
     Clock,
     ConnectionRegistry,
@@ -26,6 +25,11 @@ class HandleDisconnectUseCase:
     identity-guarded, so a late close of a superseded socket (after a
     reconnect already replaced it) is a silent no-op and never evicts the
     live connection. Repeated closes of the same socket are no-ops too.
+
+    Every stale state is silent as well: this runs from a transport close
+    callback, nobody can answer an error, and a socket that outlives its
+    room is normal (the sweeper or DELETE closes it). A finished room is a
+    tombstone; the last socket to leave deletes it.
 
     **Waiting room** — the member is removed (domain ``remove_member``,
     WAITING guard): ``player_left`` goes to the survivors and the pending
@@ -70,16 +74,15 @@ class HandleDisconnectUseCase:
             return
 
         room = await self._rooms.find_by_code_for_update(code)
-        if room is None or room.is_finished:
-            raise RoomNotFoundError(
-                message="Room not found",
-                details={"room_code": code.value},
-            )
+        if room is None:
+            return
+        if room.is_finished:
+            if not self._connections.list_room(code):
+                # the match is over and the last socket has left: drop the tombstone
+                await self._rooms.delete(code)
+            return
         if room.is_waiting and room.expires_at <= self._clock.now():
-            raise RoomNotFoundError(
-                message="Room not found",
-                details={"room_code": code.value},
-            )
+            return  # the sweeper owns the expired lobby and its sockets
 
         if room.is_waiting:
             await self._remove_from_waiting_room(

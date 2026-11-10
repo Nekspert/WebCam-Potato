@@ -8,6 +8,7 @@ from app.application.ports import (
     MatchStore,
     PlayerRepository,
     RealtimeGateway,
+    RoomRepository,
 )
 from app.domain.entities import Match
 from app.domain.enums import FinishReason
@@ -21,11 +22,18 @@ class FinishMatchUseCase:
 
     Triggered by the game loop when the timer expires (or by forfeit/abort,
     e.g. from ``DeleteRoomUseCase`` for a ``running`` room).
+
+    The room ends with the match: ``mark_finished`` runs after the claim and
+    the persistence, before the frame, so a client that reacts to
+    ``match_finished`` by joining gets ``ROOM_CLOSED``, never a live lobby.
+    The room record itself stays as a tombstone while sockets are attached;
+    ``HandleDisconnectUseCase`` removes it when the last socket leaves.
     """
 
     _players: PlayerRepository
     _matches: MatchRepository
     _match_store: MatchStore
+    _rooms: RoomRepository
     _clock: Clock
     _realtime_gateway: RealtimeGateway
 
@@ -51,6 +59,8 @@ class FinishMatchUseCase:
         if match.is_ended:
             await self._matches.save(match)
             await self._apply_stats(match)
+
+        await self._rooms.mark_finished(code)
 
         records = {
             participant.player_id: record

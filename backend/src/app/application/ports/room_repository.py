@@ -24,6 +24,14 @@ class RoomRepository(Protocol):
     (KC-R6). ``running`` and ``finished`` rooms are never returned: their
     lifetime belongs to the match. The result is a snapshot, not a lease:
     the sweeper re-checks each room under ``find_by_code_for_update``.
+
+    ``mark_finished(code)`` is the end of a match: one conditional write
+    ``running -> finished`` (KC-R3/KC-R7 then answer GET/join with
+    ``ROOM_NOT_FOUND``/``ROOM_CLOSED``). It is idempotent, a missing or
+    non-running room is a no-op, and it takes no aggregate: callers may hold
+    the room lock already (LeaveRoom, HandleDisconnect, DeleteRoom) without
+    nesting a second lock.
+
     ``delete`` is idempotent.
     """
 
@@ -38,5 +46,7 @@ class RoomRepository(Protocol):
     async def save(self, room: Room) -> RoomRecord: ...
 
     async def find_expired(self, now: datetime) -> list[RoomRecord]: ...
+
+    async def mark_finished(self, code: RoomCode) -> None: ...
 
     async def delete(self, code: RoomCode) -> None: ...

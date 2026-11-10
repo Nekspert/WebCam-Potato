@@ -2,7 +2,6 @@ from dataclasses import dataclass
 
 from app.application.dto.commands import HandleDisconnectCommand
 from app.application.dto.realtime import CloseReason
-from app.application.exceptions import RoomNotFoundError
 from app.application.ports import Clock, ConnectionRegistry, RealtimeGateway
 from app.application.use_cases.handle_disconnect import HandleDisconnectUseCase
 from app.core.config import GameRulesConfig
@@ -28,9 +27,8 @@ class HandleHeartbeatUseCase:
     close callback a no-op once this pass has run, so the reason is not
     lost to whichever close arrives first.
 
-    A room that is already gone still leaves its socket closed: the
-    ``RoomNotFoundError`` from the disconnect path is swallowed per
-    connection, so one stale entry never stops the rest of the pass.
+    A room that is already gone still leaves its socket closed: the disconnect
+    path is silent for stale rooms, so the pass never stops on one entry.
     """
 
     _connections: ConnectionRegistry
@@ -48,14 +46,11 @@ class HandleHeartbeatUseCase:
             await self._gateway.close(
                 ref.room_code, ref.player_id, reason=CloseReason.IDLE
             )
-            try:
-                await self._disconnect.execute(
-                    HandleDisconnectCommand(
-                        room_code=ref.room_code.value,
-                        player_id=ref.player_id.value,
-                        reason="timeout",
-                        connection=ref.handle,
-                    )
+            await self._disconnect.execute(
+                HandleDisconnectCommand(
+                    room_code=ref.room_code.value,
+                    player_id=ref.player_id.value,
+                    reason="timeout",
+                    connection=ref.handle,
                 )
-            except RoomNotFoundError:
-                continue
+            )
