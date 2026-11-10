@@ -2,8 +2,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from app.application.dto.commands import CreateRoomCommand
-from app.application.dto.results import RoomCreated
-from app.application.dto.results.room_created import RoomPlayerResult
+from app.application.dto.results import RoomCreatedResult, RoomPlayerResult
 from app.application.exceptions import (
     AlreadyInRoomError,
     TooManyRequestsError,
@@ -34,8 +33,12 @@ class CreateRoomUseCase:
     _frontend: FrontendConfig
     _rules: GameRulesConfig
 
-    async def execute(self, command: CreateRoomCommand) -> RoomCreated:
+    async def execute(self, command: CreateRoomCommand) -> RoomCreatedResult:
         player_id = PlayerId(command.player_id)
+
+        player = await self._players.find_by_id(player_id)
+        if player is None:
+            raise UnauthenticatedError(message="Unknown player identity")
 
         window_sec = 60
         allowed = await self._limiter.check(
@@ -52,10 +55,6 @@ class CreateRoomUseCase:
                     "retry_after_sec": window_sec,
                 },
             )
-
-        player = await self._players.find_by_id(player_id)
-        if player is None:
-            raise UnauthenticatedError(message="Unknown player identity")
 
         active_room = await self._rooms.find_active_by_player(player_id)
         if active_room is not None:
@@ -79,7 +78,7 @@ class CreateRoomUseCase:
         )
         record = await self._rooms.create(room)
 
-        return RoomCreated(
+        return RoomCreatedResult(
             room_code=record.code.value,
             host_player_id=record.host_player_id.value,
             status=record.status.value,

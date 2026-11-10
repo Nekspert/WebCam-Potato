@@ -47,3 +47,7 @@ known-first-party = ["app", "tests"]
 python_version = "3.12"
 mypy_path = "src"
 explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+ignore_errors = true

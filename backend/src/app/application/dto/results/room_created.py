@@ -1,16 +1,11 @@
 from dataclasses import dataclass
 from datetime import datetime
 
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class RoomPlayerResult:
-    player_id: str
-    username: str
-    ready: bool
+from .room_player import RoomPlayerResult
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class RoomCreated:
+class RoomCreatedResult:
     room_code: str
     host_player_id: str
     status: str

@@ -1,10 +1,18 @@
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 
-from app.application.dto.read_models import PlayerRecord
+from app.application.dto.commands import FinishMatchCommand
+from app.application.dto.read_models import (
+    LeaderboardEntry,
+    LeaderboardPage,
+    PlayerRecord,
+)
 from app.application.dto.read_models.room_player_record import RoomPlayerRecord
 from app.application.dto.read_models.room_record import RoomRecord
-from app.domain.entities import Player, Room
+from app.application.dto.realtime import CloseReason, RealtimeEvent, RoomCloseReason
+from app.application.ports import ConnectionRef, RateLimitResult
+from app.domain.entities import Match, Player, Room
 from app.domain.value_objects import PlayerId, RoomCode, Username
 
 CREATED_AT = datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
@@ -19,23 +27,28 @@ class RateLimitCall:
 
 class FakePlayerRepository:
     def __init__(self) -> None:
-        self.existing: PlayerRecord | None = None
-
+        self.players: dict[PlayerId, PlayerRecord] = {}
         self.lookups: list[Username] = []
         self.id_lookups: list[PlayerId] = []
         self.created_players: list[Player] = []
         self.created_records: list[PlayerRecord] = []
+        self.stats_calls: list[tuple[PlayerId, int, int]] = []
+        self.stats_error: Exception | None = None
 
-    def seed(self, record: PlayerRecord) -> None:
-        self.existing = record
+    def seed(self, *records: PlayerRecord) -> None:
+        for record in records:
+            self.players[record.player_id] = record
 
     async def find_by_username(self, username: Username) -> PlayerRecord | None:
         self.lookups.append(username)
-        return self.existing
+        return next(
+            (record for record in self.players.values() if record.username == username),
+            None,
+        )
 
     async def find_by_id(self, player_id: PlayerId) -> PlayerRecord | None:
         self.id_lookups.append(player_id)
-        return self.existing
+        return self.players.get(player_id)
 
     async def create(self, player: Player) -> PlayerRecord:
         record = PlayerRecord(
@@ -46,7 +59,7 @@ class FakePlayerRepository:
             created_at=CREATED_AT,
             matches_played=0,
         )
-
+        self.players[record.player_id] = record
         self.created_records.append(record)
         self.created_players.append(player)
 
@@ -55,7 +68,92 @@ class FakePlayerRepository:
     async def update_stats(
         self, player_id: PlayerId, *, wins_delta: int, losses_delta: int
     ) -> None:
-        raise NotImplementedError
+        if self.stats_error is not None:
+            raise self.stats_error
+
+        self.stats_calls.append((player_id, wins_delta, losses_delta))
+        record = self.players[player_id]
+        self.players[player_id] = replace(
+            record, wins=record.wins + wins_delta, losses=record.losses + losses_delta
+        )
+
+
+class FakeMatchStore:
+    """Registry of live matches with pop semantics (the claim contract)."""
+
+    def __init__(self) -> None:
+        self.matches: dict[str, Match] = {}
+
+    def put(self, match: Match) -> bool:
+        key = str(match.room_code)
+        if key in self.matches:
+            return False
+        self.matches[key] = match
+        return True
+
+    def get(self, room_code: RoomCode) -> Match | None:
+        return self.matches.get(str(room_code))
+
+    def list(self) -> list[Match]:
+        return list(self.matches.values())
+
+    def remove(self, room_code: RoomCode) -> Match | None:
+        return self.matches.pop(str(room_code), None)
+
+
+class FakeMatchRepository:
+    def __init__(self) -> None:
+        self.saved: list[Match] = []
+        self.save_error: Exception | None = None
+
+    async def save(self, match: Match) -> None:
+        if self.save_error is not None:
+            raise self.save_error
+        self.saved.append(match)
+
+
+class FakeStartScheduler:
+    """In-memory autostart registry: pending deadline per room (fake port)."""
+
+    def __init__(self) -> None:
+        self.pending: dict[str, tuple[float, Callable[[], Awaitable[None]]]] = {}
+        self.canceled: list[str] = []
+
+    def schedule(
+        self,
+        room_code: RoomCode,
+        *,
+        delay_seconds: float,
+        action: Callable[[], Awaitable[None]],
+    ) -> None:
+        # replacement semantics: the freshest all-ready moment owns the deadline
+        self.pending[room_code.value] = (delay_seconds, action)
+
+    def cancel(self, room_code: RoomCode) -> None:
+        if self.pending.pop(room_code.value, None) is not None:
+            self.canceled.append(room_code.value)
+
+
+class FakeGraceScheduler:
+    """In-memory disconnect-grace registry: pending deadline per room (fake)."""
+
+    def __init__(self) -> None:
+        self.pending: dict[str, tuple[float, Callable[[], Awaitable[None]]]] = {}
+        self.canceled: list[str] = []
+
+    def schedule(
+        self,
+        room_code: RoomCode,
+        *,
+        delay_seconds: float,
+        action: Callable[[], Awaitable[None]],
+    ) -> None:
+        # replacement semantics: the freshest disconnect owns the grace window
+        self.pending[room_code.value] = (delay_seconds, action)
+
+    def cancel(self, room_code: RoomCode) -> None:
+        if self.pending.pop(room_code.value, None) is not None:
+            self.canceled.append(room_code.value)
 
 
 class FakeTokenService:
@@ -77,8 +175,13 @@ class FakeRoomRepository:
         self.active_room: RoomRecord | None = None
         self.active_lookups: list[PlayerId] = []
         self.room_records: dict[str, RoomRecord] = {}
+        self.room_aggregates: dict[str, Room] = {}
+        self.code_lookups: list[RoomCode] = []
+        self.for_update_lookups: list[RoomCode] = []
         self.deleted: list[RoomCode] = []
+        self.finished_marks: list[RoomCode] = []
         self.created: list[Room] = []
+        self.saved_rooms: list[Room] = []
 
     def seed_active(self, record: RoomRecord) -> None:
         self.active_room = record
@@ -86,17 +189,23 @@ class FakeRoomRepository:
     def seed_room(self, record: RoomRecord) -> None:
         self.room_records[record.code.value] = record
 
+    def seed_aggregate(self, room: Room) -> None:
+        self.room_aggregates[room.code.value] = room
+
     async def find_by_code(self, code: RoomCode) -> RoomRecord | None:
+        self.code_lookups.append(code)
         return self.room_records.get(code.value)
+
+    async def find_by_code_for_update(self, code: RoomCode) -> Room | None:
+        self.for_update_lookups.append(code)
+        return self.room_aggregates.get(code.value)
 
     async def find_active_by_player(self, player_id: PlayerId) -> RoomRecord | None:
         self.active_lookups.append(player_id)
         return self.active_room
 
-    async def create(self, room: Room) -> RoomRecord:
-        self.created.append(room)
-
-        room_record = RoomRecord(
+    def record_of(self, room: Room) -> RoomRecord:
+        return RoomRecord(
             code=room.code,
             host_player_id=room.host_player_id,
             status=room.state,
@@ -114,14 +223,44 @@ class FakeRoomRepository:
             expires_at=room.expires_at,
         )
 
+    async def create(self, room: Room) -> RoomRecord:
+        self.created.append(room)
+
+        room_record = self.record_of(room)
         self.room_records[room.code.value] = room_record
+        self.room_aggregates[room.code.value] = room
         self.active_room = room_record
 
         return room_record
 
+    async def save(self, room: Room) -> RoomRecord:
+        self.saved_rooms.append(room)
+
+        room_record = self.record_of(room)
+        self.room_records[room.code.value] = room_record
+        self.room_aggregates[room.code.value] = room
+
+        return room_record
+
+    async def find_expired(self, now: datetime) -> list[RoomRecord]:
+        return [
+            self.record_of(room)
+            for room in self.room_aggregates.values()
+            if room.is_waiting and room.expires_at <= now
+        ]
+
+    async def mark_finished(self, code: RoomCode) -> None:
+        self.finished_marks.append(code)
+        room = self.room_aggregates.get(code.value)
+        if room is None or not room.is_running:
+            return
+        room.close()
+        self.room_records[code.value] = self.record_of(room)
+
     async def delete(self, code: RoomCode) -> None:
         self.deleted.append(code)
         self.room_records.pop(code.value, None)
+        self.room_aggregates.pop(code.value, None)
 
 
 class FakeClock:
@@ -157,7 +296,165 @@ class FakeRateLimiter:
     def __init__(self, allowed: bool = True) -> None:
         self.allowed = allowed
         self.calls: list[RateLimitCall] = []
+        self.decisions: list[RateLimitResult] = []
 
     async def check(self, key: str, *, limit: int, window_sec: int) -> bool:
         self.calls.append(RateLimitCall(key=key, limit=limit, window_sec=window_sec))
         return self.allowed
+
+    async def consume(
+        self, key: str, *, limit: int, window_sec: int
+    ) -> RateLimitResult:
+        self.calls.append(RateLimitCall(key=key, limit=limit, window_sec=window_sec))
+        if self.allowed:
+            decision = RateLimitResult(
+                allowed=True, remaining=limit - 1, retry_after_sec=0
+            )
+        else:
+            decision = RateLimitResult(
+                allowed=False, remaining=0, retry_after_sec=window_sec
+            )
+        self.decisions.append(decision)
+        return decision
+
+
+class FakeLeaderboardRepository:
+    """In-memory leaderboard: the adapter owns KC-L1 ordering (fake mirrors it).
+
+    Sort key: ``wins DESC``, ``losses ASC``; ties keep the seed order (the
+    fake stands in for ``created_at ASC``). ``total_override`` simulates a
+    database holding more players than any page can show.
+    """
+
+    def __init__(self) -> None:
+        self.entries: list[LeaderboardEntry] = []
+        self.top_calls: list[int] = []
+        self.total_override: int | None = None
+
+    def seed(self, *entries: LeaderboardEntry) -> None:
+        self.entries.extend(entries)
+
+    async def top(self, *, limit: int) -> LeaderboardPage:
+        self.top_calls.append(limit)
+        ordered = sorted(self.entries, key=lambda entry: (-entry.wins, entry.losses))
+        items = ordered if len(ordered) <= limit else ordered[:limit]
+        total = (
+            len(self.entries) if self.total_override is None else self.total_override
+        )
+        return LeaderboardPage(items=items, total=total)
+
+
+@dataclass(frozen=True, slots=True)
+class ClosedRoom:
+    code: RoomCode
+    reason: RoomCloseReason
+
+
+@dataclass(frozen=True, slots=True)
+class ClosedSocket:
+    code: RoomCode
+    player_id: PlayerId
+    reason: CloseReason
+
+
+class FakeRealtimeGateway:
+    def __init__(self) -> None:
+        self.closed_rooms: list[ClosedRoom] = []
+        self.closed_sockets: list[ClosedSocket] = []
+        self.broadcasts: list[tuple[RoomCode, RealtimeEvent]] = []
+        self.sent: list[tuple[RoomCode, PlayerId, RealtimeEvent]] = []
+        self.broadcast_error: Exception | None = None
+
+    async def close(
+        self, room_code: RoomCode, player_id: PlayerId, *, reason: CloseReason
+    ) -> None:
+        self.closed_sockets.append(
+            ClosedSocket(code=room_code, player_id=player_id, reason=reason)
+        )
+
+    async def close_room(self, room_code: RoomCode, *, reason: RoomCloseReason) -> None:
+        self.closed_rooms.append(ClosedRoom(code=room_code, reason=reason))
+
+    async def send_to(
+        self, room_code: RoomCode, player_id: PlayerId, event: RealtimeEvent
+    ) -> None:
+        self.sent.append((room_code, player_id, event))
+
+    async def broadcast(self, room_code: RoomCode, event: RealtimeEvent) -> None:
+        if self.broadcast_error is not None:
+            raise self.broadcast_error
+        self.broadcasts.append((room_code, event))
+
+
+class FakeConnectionRegistry:
+    """In-memory (room, player) → connection-slot map (fake port)."""
+
+    def __init__(self) -> None:
+        self.entries: dict[tuple[str, str], tuple[object, datetime]] = {}
+
+    def add(
+        self,
+        room_code: RoomCode,
+        player_id: PlayerId,
+        connection: object,
+        *,
+        now: datetime,
+    ) -> object | None:
+        key = (room_code.value, player_id.value)
+        slot = self.entries.get(key)
+        handle = slot[0] if slot is not None else None
+        self.entries[key] = (connection, now)
+        return handle
+
+    def remove(
+        self, room_code: RoomCode, player_id: PlayerId, *, connection: object
+    ) -> bool:
+        """Identity-guarded: drops the slot only while it holds ``connection``.
+
+        Equality stands in for identity: the handles used in tests are either
+        unique objects or ``str`` keys, and both compare as the adapter would.
+        """
+        key = (room_code.value, player_id.value)
+        slot = self.entries.get(key)
+        if slot is None or slot[0] != connection:
+            return False
+        del self.entries[key]
+        return True
+
+    def touch(self, room_code: RoomCode, player_id: PlayerId, *, now: datetime) -> bool:
+        slot = self.entries.get((room_code.value, player_id.value))
+        if slot is None:
+            return False
+        self.entries[(room_code.value, player_id.value)] = (slot[0], now)
+        return True
+
+    def find_idle(self, *, now: datetime, timeout_sec: float) -> list[ConnectionRef]:
+        cutoff = now - timedelta(seconds=timeout_sec)
+        return [
+            ConnectionRef(
+                room_code=RoomCode(room_key),
+                player_id=PlayerId(player_key),
+                handle=handle,
+            )
+            for (room_key, player_key), (handle, last_seen) in self.entries.items()
+            if last_seen <= cutoff
+        ]
+
+    def list_room(self, room_code: RoomCode) -> list[ConnectionRef]:
+        return [
+            ConnectionRef(
+                room_code=RoomCode(room_key),
+                player_id=PlayerId(player_key),
+                handle=handle,
+            )
+            for (room_key, player_key), (handle, _seen) in self.entries.items()
+            if room_key == room_code.value
+        ]
+
+
+class StubFinishMatchUseCase:
+    def __init__(self) -> None:
+        self.finished: list[FinishMatchCommand] = []
+
+    async def execute(self, command: FinishMatchCommand) -> None:
+        self.finished.append(command)

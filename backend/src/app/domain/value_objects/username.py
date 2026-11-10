@@ -1,21 +1,19 @@
-import re
+import unicodedata
 from dataclasses import dataclass
 from typing import final
 
 from app.domain.exceptions import InvalidUsernameError
 
-_USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9_-]+$")
-
 
 @final
 @dataclass(frozen=True, slots=True)
 class Username:
-    """Value Object: username."""
+    """Value Object: username (contract §1.2)."""
 
     value: str
 
     def __post_init__(self) -> None:
-        normalized = self.value.strip()
+        normalized = unicodedata.normalize("NFC", self.value.strip())
 
         if not normalized:
             raise InvalidUsernameError(
@@ -23,16 +21,16 @@ class Username:
                 details={"reason": "empty_after_strip"},
             )
 
-        if len(normalized) < 3 or len(normalized) > 20:
+        if len(normalized) < 2 or len(normalized) > 20:
             raise InvalidUsernameError(
-                message="Username must be between 3 and 20 characters",
-                details={"length": len(normalized), "min": 3, "max": 20},
+                message="Username must be between 2 and 20 characters",
+                details={"length": len(normalized), "min": 2, "max": 20},
             )
 
-        if not _USERNAME_PATTERN.match(normalized):
+        if not all(char.isalnum() or char in "_-" for char in normalized):
             raise InvalidUsernameError(
                 message="Username contains invalid characters",
-                details={"allowed": "a-zA-Z0-9_-"},
+                details={"allowed": "unicode_letters_digits_-"},
             )
 
         object.__setattr__(self, "value", normalized)

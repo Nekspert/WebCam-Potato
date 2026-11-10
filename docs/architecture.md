@@ -368,11 +368,11 @@ class Match:
     potato: Potato
     score: dict[PlayerId, int]
 
-    def tick(self, dt: float) -> list[DomainEvent]:
+    def tick(self, dt: float, *, now: datetime) -> list[DomainEvent]:
         ...
 ```
 
-Здесь нет FastAPI и SQLAlchemy.
+`now` приходит из application-порта `Clock`; домен не вызывает `datetime.now`. Здесь нет FastAPI и SQLAlchemy.
 
 ### Application
 
@@ -398,16 +398,18 @@ WebSocket:
   LeaveRoomUseCase
   ProcessCursorMoveUseCase
   RelayWebRtcSignalUseCase
-  HandleHeartbeatUseCase
+  HandleReconnectUseCase
 
 Управляющие (таймер / игровой цикл / фоновые задачи, без транспорта):
   StartMatchUseCase
   RunMatchLoopUseCase
   FinishMatchUseCase
   ExpireIdleRoomsUseCase
+  HandleHeartbeatUseCase   (idle-sweep, каждые heartbeat_interval)
   HandleDisconnectUseCase
-  HandleReconnectUseCase
 ```
+
+Все внешние зависимости application описаны протоколами в `application/ports/`; application не импортирует infrastructure/presentation, domain не импортирует application. Полный каталог портов и их статус — `use-case-coverage.md` §5.1 и Этап 6 ниже.
 
 ### Infrastructure
 
@@ -434,6 +436,10 @@ Redis
 ```
 
 ### Presentation
+
+> **Статус: WIP.** В текущем срезе presentation не синхронизирован с application:
+> `main.py`, HTTP-роутеры и WS-handlers — наброски. Ниже — целевая ответственность
+> слоя, а не отчёт о готовности.
 
 Presentation отвечает:
 
@@ -491,6 +497,9 @@ class RoomClosedError(DomainError):          # code = "ROOM_CLOSED"
 
 class InvalidRoomStateError(DomainError):    # code = "INVALID_ROOM_STATE"
     pass
+
+class NotInRoomError(DomainError):           # code = "NOT_IN_ROOM"
+    pass
 ```
 
 ## Application Errors (`application/exceptions.py`)
@@ -510,9 +519,6 @@ class RoomNotFoundError(NotFoundError):       # code = "ROOM_NOT_FOUND"
 class AlreadyInRoomError(ApplicationError):    # code = "ALREADY_IN_ROOM"
     pass
 
-class NotInRoomError(ApplicationError):        # code = "NOT_IN_ROOM"
-    pass
-
 class TooManyRequestsError(ApplicationError):  # code = "TOO_MANY_REQUESTS"
     pass
 
@@ -520,6 +526,9 @@ class ForbiddenError(ApplicationError):       # code = "FORBIDDEN"
     pass
 
 class UnauthenticatedError(ApplicationError): # code = "UNAUTHENTICATED"
+    pass
+
+class JoinTimeoutError(ApplicationError):     # code = "JOIN_TIMEOUT"
     pass
 ```
 
@@ -534,14 +543,16 @@ ERROR_TO_HTTP_STATUS: dict[type[Exception], int] = {
     UsernameTakenError: 409,
     RoomFullError: 409,
     RoomClosedError: 409,
+    InvalidRoomStateError: 409,
+    NotInRoomError: 403,
     # Application errors
     NotFoundError: 404,
     RoomNotFoundError: 404,
     AlreadyInRoomError: 409,
-    NotInRoomError: 403,
     TooManyRequestsError: 429,
     ForbiddenError: 403,
     UnauthenticatedError: 401,
+    JoinTimeoutError: 408,
 }
 
 ERROR_TO_WS_CLOSE_CODE: dict[type[Exception], int] = {
@@ -550,10 +561,24 @@ ERROR_TO_WS_CLOSE_CODE: dict[type[Exception], int] = {
     NotInRoomError: 4403,
     NotFoundError: 4404,
     RoomNotFoundError: 4404,
+    JoinTimeoutError: 4408,
     RoomFullError: 4409,
     RoomClosedError: 4409,
+    InvalidRoomStateError: 4409,
+    UsernameTakenError: 4409,
+    AlreadyInRoomError: 4409,
+    TooManyRequestsError: 4429,
 }
 ```
+
+**Fallback-правила (обязательны):**
+
+- Поиск идёт по MRO (`isinstance`), а не по точному типу: подкласс `RoomNotFoundError` получает 404, даже если отдельной строки нет.
+- Неизвестная `DomainError`/`ApplicationError` или необработанное исключение → `500 SERVER_ERROR`, не 400. Неизвестная серверная ошибка не должна выглядеть как ошибка клиента.
+- `StarletteHTTPException` маппится явно (`404 → NOT_FOUND`, `405 → METHOD_NOT_ALLOWED`, `415 → UNSUPPORTED_MEDIA_TYPE`). 409 без доменной ошибки — дефект: отдаётся 500, а не `ROOM_CLOSED`.
+- `RequestValidationError` → `422 VALIDATION_ERROR`; `details` прогоняется через `jsonable_encoder` (Pydantic `ctx` может быть несериализуемым).
+- Перед terminal WS close (кроме `1000`/`4001`) отправляется `error` с точным `code`; `VALIDATION_ERROR` — non-terminal.
+- Health readiness — единственное исключение из конверта `error`: 503 отдаёт `{status, version, checks}`.
 
 ## Поток ошибки
 
@@ -940,8 +965,7 @@ WebSocket
 ```json
 {
     "type": "cursor_move",
-    "x": 0.45,
-    "y": 0.72
+    "data": { "x": 0.45, "y": 0.72 }
 }
 ```
 
@@ -1003,6 +1027,8 @@ error
 
 Здесь `seq` и `t` обязательны: без номера тика клиент не отличит пропущенный пакет от «картошка стоит» (KC-SYNC1), а серверное `t` нужно для интерполяции вместо локальных часов (KC-SYNC2). Unix-`timestamp` для этого не годится: он не монотонен по тикам, и коррекция часов даёт отрицательную дельту.
 
+Ошибки и close-коды — `api-contract.md` §0.3, §2.3–2.4: `error` всегда идёт перед terminal close (кроме `1000`/`4001`), `4409` — группа join-конфликтов, точный код — в `error.code`. Join timeout — `4408` (`JOIN_TIMEOUT`), rate-limit abuse — `4429`, auth — `4401`.
+
 ---
 
 # 10. Тик матча (игровой цикл)
@@ -1010,12 +1036,12 @@ error
 > **Правила игры (физика, счёт, завершение, анти-чит, корнер-кейсы) — `docs/game-rules.md`.**
 > Это единый источник истины о геймплее: агенты обязаны читать его перед правкой `backend/src/app/domain/**`.
 
-Это центральная часть backend. Весь игровой цикл живёт в домене — в агрегате `Match`: метод `tick(dt)` за один шаг получает ввод игроков, продвигает физику, проверяет столкновения и голы, обновляет счёт и таймер, а наружу возвращает список доменных событий. Application-слой только планирует вызовы `Match.tick(dt)` с частотой тика и рассылает эти события.
+Это центральная часть backend. Весь игровой цикл живёт в домене — в агрегате `Match`: метод `tick(dt, *, now)` за один шаг получает ввод игроков, продвигает физику, проверяет столкновения и голы, обновляет счёт и таймер, а наружу возвращает список доменных событий. Application-слой только планирует вызовы `Match.tick(dt, now=clock.now())` с частотой тика и рассылает эти события; `now` — aware UTC-момент, домен системные часы не читает.
 
 ```text
 Room
  │
- └── Match.tick(dt)
+ └── Match.tick(dt, now=clock.now())
        │
        ├── advance physics (potato)
        │
@@ -1155,6 +1181,8 @@ GET /api/v1/leaderboard
 ```
 
 TOP-100 соответствует вашему MVP-требованию.
+
+> Примеры выше — сокращённая схема, а не контракт. Полные формы ответов, обязательные поля и списки ошибок — `api-contract.md` §1.2–1.8; общий конверт ошибки — §0.2, коды — §0.3, лимиты — §0.6.
 
 ---
 
@@ -1811,23 +1839,42 @@ PostgreSQL
 
 ## Этап 6 — Ports (Repository interfaces)
 
-В Application (`application/ports/`):
+В Application (`application/ports/`) — только протоколы; реализации — в Infrastructure. Полный каталог с методами и статусом — `use-case-coverage.md` §5.1.
 
 ```python
 class PlayerRepository(Protocol):
+    async def find_by_username(self, username: Username) -> PlayerRecord | None: ...
+    async def find_by_id(self, player_id: PlayerId) -> PlayerRecord | None: ...
+    async def create(self, player: Player) -> PlayerRecord: ...
+    async def update_stats(
+        self, player_id: PlayerId, *, wins_delta: int, losses_delta: int
+    ) -> None: ...
 
-    async def get_by_id(
-        self,
-        player_id: UUID,
-    ) -> Player | None:
-        ...
+class RoomRepository(Protocol):
+    async def find_by_code(self, code: RoomCode) -> RoomRecord | None: ...
+    async def find_active_by_player(self, player_id: PlayerId) -> RoomRecord | None: ...
+    async def create(self, room: Room) -> RoomRecord: ...
+    async def save(self, room: Room) -> RoomRecord: ...
+    async def find_expired(self, now: datetime) -> list[RoomRecord]: ...
+    async def delete(self, code: RoomCode) -> None: ...
 
-    async def create(
-        self,
-        player: Player,
-    ) -> Player:
-        ...
+class RateLimiter(Protocol):
+    async def check(self, key: str, *, limit: int, window_sec: int) -> bool: ...
+
+class Clock(Protocol):
+    def now(self) -> datetime: ...
+
+class CodeGenerator(Protocol):
+    def next_code(self) -> RoomCode: ...
+
+class TokenService(Protocol):
+    def issue(self, *, player_id: PlayerId, username: Username) -> str: ...
+    def decode(self, token: str) -> object: ...
 ```
+
+Порты `leaderboard_repository`, `match_repository`, `match_store`, `realtime_gateway`, `connection_registry` и `RoomRepository` (включая `save` и `find_expired(now)`) — **заведены** (см. `use-case-coverage.md` §5.1). Порт `find_expired` возвращает `RoomRecord`, а не агрегат: см. §5 `ExpireIdleRoomsUseCase`. Статус use case'ов — `use-case-coverage.md` §1.
+
+`RoomRepository.create` атомарен: уникальность активного кода и одну активную комнату на игрока обеспечивает реализация репозитория, а не предварительные чтения use case.
 
 Это очень важная часть Clean Architecture.
 
@@ -2034,7 +2081,7 @@ opposite direction
 
 ## Этап 15 — Тик матча
 
-Реализовать в агрегате `Match` метод `tick(dt)`. Он должен:
+Реализовать в агрегате `Match` метод `tick(dt, *, now)`. Он должен:
 
 ```text
 1. Получить input игроков
@@ -2273,25 +2320,29 @@ TURN → relay
 
 ## Этап 24 — Rate limiting / anti-cheat
 
-Для:
+Полная таблица лимитов и формы 429/4429 — `api-contract.md` §0.6. Здесь — как это устроено в коде.
+
+| Действие | Лимит | Ключ | Конфиг | При превышении |
+|---|---|---|---|---|
+| `POST /auth/guest` | 10 / 60 с | client IP | `GAME_GUEST_AUTH_PER_MINUTE` | 429 `TOO_MANY_REQUESTS` |
+| `POST /rooms` | 5 / 60 с | `player_id` | `GAME_ROOMS_PER_MINUTE` | 429 |
+| `GET /rooms/{code}` | 30 / 60 с | client IP | `GAME_ROOM_LOOKUP_PER_MINUTE` | 429 |
+| WS `join_room` | 10 / 60 с | `player_id` | `GAME_JOIN_ROOM_PER_MINUTE` | error + close `4429` |
+| WS `cursor_move` | 120 / 1 с | `player_id` + `match_id` | `GAME_CURSOR_RATE_LIMIT` | лишние сэмплы дропаются; ≥2× 5 с → error + close `4429` |
+
+Анти-чит курсора дополнительно проверяет:
 
 ```text
-cursor_move
-join_room
-create_room
+coordinate range      x/y ∈ [0,1]
+maximum movement speed  > cursor_max_speed → TELEPORT, sample ignored
+room membership       player_id в комнате
+player ownership      player_id из JWT, не из кадра
+message frequency     cursor_rate_limit
 ```
 
-проверять:
+Реализация лимитера: Redis `INCR` + `EXPIRE` по ключу `rate:{action}:{identity}` (фиксированное окно). `RateLimiter.check` сейчас возвращает `bool`, поэтому `retry_after_sec` — консервативная верхняя граница, равная окну. При недоступном Redis readiness отдаёт 503; лимитер не должен молча пропускать трафик, если зависимость обязательна для матча.
 
-```text
-message frequency
-coordinate range
-maximum movement speed
-room membership
-player ownership
-```
-
-Redis можно использовать для rate limiting.
+Порядок проверок: аутентификация → существование игрока → rate limit → бизнес-правило. 429 не маскирует 401.
 
 ---
 

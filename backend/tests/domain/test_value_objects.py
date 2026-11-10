@@ -2,7 +2,12 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from app.domain.exceptions import InvalidUsernameError
+from app.domain.exceptions import (
+    InvalidMatchIdError,
+    InvalidPlayerIdError,
+    InvalidRoomCodeError,
+    InvalidUsernameError,
+)
 from app.domain.value_objects import (
     MatchId,
     PlayerId,
@@ -17,11 +22,12 @@ pytestmark = pytest.mark.unit
 
 class TestUsername:
     def test_valid_min_max(self) -> None:
-        assert Username("ali").value == "ali"
+        assert Username("ab").value == "ab"
         assert Username("a" * 20).value == "a" * 20
 
-    def test_strip_normalization(self) -> None:
+    def test_strip_and_nfc_normalization(self) -> None:
         assert Username("  alice  ").value == "alice"
+        assert Username("и\u0306ван").value == "йван"
 
     def test_empty_raises(self) -> None:
         with pytest.raises(InvalidUsernameError):
@@ -29,21 +35,20 @@ class TestUsername:
 
     def test_too_short_raises(self) -> None:
         with pytest.raises(InvalidUsernameError):
-            Username("ab")
+            Username("a")
 
     def test_too_long_raises(self) -> None:
         with pytest.raises(InvalidUsernameError):
             Username("a" * 21)
 
     def test_invalid_chars_raises(self) -> None:
-        for bad in ["ali ce", "alice@", "алиса", "user!"]:
+        for bad in ["ali ce", "alice@", "user!", "🙂🙂", "ab\ncd"]:
             with pytest.raises(InvalidUsernameError):
                 Username(bad)
 
-    def test_valid_chars_ok(self) -> None:
-        for ok in ["alice", "alice_123", "AliCe-99", "user_01"]:
-            u = Username(ok)
-            assert isinstance(u.value, str)
+    def test_unicode_letters_and_digits_ok(self) -> None:
+        for ok in ["Ян", "алиса", "Jo", "用户01", "é_1", "alice_123", "AliCe-99"]:
+            assert Username(ok).value == ok
 
     def test_equality_by_value(self) -> None:
         assert Username("alice") == Username("alice")
@@ -65,9 +70,9 @@ class TestPlayerId:
         assert pid.value == raw.lower()
 
     def test_invalid_raises(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(InvalidPlayerIdError):
             PlayerId("not-a-uuid")
-        with pytest.raises(ValueError):
+        with pytest.raises(InvalidPlayerIdError):
             PlayerId("123")
 
     def test_equality(self) -> None:
@@ -77,29 +82,31 @@ class TestPlayerId:
 
 
 class TestRoomCode:
-    def test_generate_format(self) -> None:
-        rc = RoomCode.generate()
-        assert len(rc.value) == 4
+    def test_generate_uses_unambiguous_alphabet(self) -> None:
+        alphabet = set("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        for _ in range(100):
+            rc = RoomCode.generate()
+            assert len(rc.value) == 4
+            assert set(rc.value) <= alphabet
 
     def test_accepts_lowercase_becomes_upper(self) -> None:
-        rc = RoomCode("ab12")
-        assert rc.value == "AB12"
+        rc = RoomCode("ab23")
+        assert rc.value == "AB23"
 
     def test_invalid_length(self) -> None:
-        with pytest.raises(ValueError):
-            RoomCode("123")
-        with pytest.raises(ValueError):
-            RoomCode("12345")
+        with pytest.raises(InvalidRoomCodeError):
+            RoomCode("A23")
+        with pytest.raises(InvalidRoomCodeError):
+            RoomCode("AB234")
 
     def test_invalid_chars(self) -> None:
-        with pytest.raises(ValueError):
-            RoomCode("AB!1")
-        with pytest.raises(ValueError):
-            RoomCode("тест")
+        for bad in ["AB01", "ABIO", "AB12", "AB!2", "тест"]:
+            with pytest.raises(InvalidRoomCodeError):
+                RoomCode(bad)
 
     def test_equality(self) -> None:
-        rc = RoomCode("AB12")
-        assert rc == RoomCode("ab12")
+        rc = RoomCode("AB23")
+        assert rc == RoomCode("ab23")
 
 
 class TestPosition:
@@ -169,10 +176,10 @@ class TestMatchId:
         assert mid.value == raw.lower()
 
     def test_invalid_raises(self) -> None:
-        with pytest.raises(ValueError):
-            PlayerId("not-a-uuid")
-        with pytest.raises(ValueError):
-            PlayerId("123")
+        with pytest.raises(InvalidMatchIdError):
+            MatchId("not-a-uuid")
+        with pytest.raises(InvalidMatchIdError):
+            MatchId("123")
 
     def test_equality(self) -> None:
         mid = MatchId.generate()

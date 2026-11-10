@@ -258,8 +258,12 @@ class GameRulesConfig(Settings):
     match_duration: int = Field(default=90, ge=1)
     room_existing_timeout: int = Field(default=360, ge=0)
     rooms_per_minute: int = Field(default=5, ge=1)
+    guest_auth_per_minute: int = Field(default=10, ge=1)
+    room_lookup_per_minute: int = Field(default=30, ge=1)
+    join_room_per_minute: int = Field(default=10, ge=1)
     join_room_timeout: int = Field(default=5, ge=0)
     grace_reconnect: int = Field(default=10, ge=0)
+    room_sweep_interval: int = Field(default=30, ge=1)
 
     tick_rate: int = Field(default=60, ge=1)
     respawn_delay_ms: int = Field(default=800, ge=0)
@@ -278,6 +282,8 @@ class GameRulesConfig(Settings):
 
     cursor_max_speed: float = Field(default=3.0, gt=0)
     cursor_rate_limit: int = Field(default=120, ge=1)
+    cursor_abuse_factor: float = Field(default=2.0, gt=0)
+    cursor_abuse_window: int = Field(default=5, ge=1)
 
     rng_seed: int | None = None
 

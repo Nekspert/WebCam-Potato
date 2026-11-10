@@ -86,6 +86,19 @@ class Room:
         return len(self.members) >= self.max_players
 
     @property
+    def all_ready(self) -> bool:
+        """Full composition with every member ready (the KC-S1 start gate)."""
+        return self.is_full and all(member.ready for member in self.members)
+
+    def member_ready(self, player_id: PlayerId) -> bool | None:
+        """Readiness of a member; ``None`` when the player is not a member."""
+        member = next(
+            (m for m in self.members if m.player.id == player_id),
+            None,
+        )
+        return member.ready if member is not None else None
+
+    @property
     def player_count(self) -> int:
         return len(self.members)
 
@@ -93,6 +106,14 @@ class Room:
         return self.host_player_id == player_id
 
     def mark_ready(self, player_id: PlayerId, ready: bool) -> None:
+        if not self.is_waiting:
+            raise InvalidRoomStateError(
+                message="Can change readiness only in WAITING state",
+                details={
+                    "room_code": str(self.code),
+                    "current_state": self.state.value,
+                },
+            )
         member = next(
             (m for m in self.members if m.player.id == player_id),
             None,
@@ -143,7 +164,7 @@ class Room:
             RoomMember(player=player, ready=False, avatar_mode=avatar_mode)
         )
 
-    def start_match(self) -> Match:
+    def start_match(self, *, now: dt.datetime) -> Match:
         from app.domain.entities.match import Match
 
         if not self.is_waiting:
@@ -163,8 +184,19 @@ class Room:
                     "required": self.max_players,
                 },
             )
+        not_ready = [
+            member.player.id.value for member in self.members if not member.ready
+        ]
+        if not_ready:
+            raise InvalidRoomStateError(
+                message="Cannot start match until all players are ready",
+                details={
+                    "room_code": str(self.code),
+                    "not_ready_player_ids": not_ready,
+                },
+            )
 
-        match = Match.create_from_room(self)
+        match = Match.create_from_room(self, now=now)
         self.state = RoomState.RUNNING
         self.current_match_id = match.match_id.value
 
@@ -177,9 +209,28 @@ class Room:
         self.current_match_id = None
 
     def remove_player(self, player: Player) -> None:
+        if not self.is_waiting:
+            raise InvalidRoomStateError(
+                message="Can remove a player only in WAITING state",
+                details={
+                    "room_code": str(self.code),
+                    "current_state": self.state.value,
+                },
+            )
         self.members = [p for p in self.members if p.player.id != player.id]
-        if self.is_running:
-            self.close()
+
+    def remove_member(self, player_id: PlayerId) -> None:
+        """Remove a member by id (WAITING only); a stranger raises."""
+        member = next(
+            (m for m in self.members if m.player.id == player_id),
+            None,
+        )
+        if member is None:
+            raise NotInRoomError(
+                message="Cannot remove a player who is not in the room",
+                details={"room_code": str(self.code), "player_id": player_id.value},
+            )
+        self.remove_player(member.player)
 
     def __repr__(self) -> str:
         return (

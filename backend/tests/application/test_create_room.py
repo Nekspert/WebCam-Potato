@@ -136,7 +136,7 @@ async def test_checks_rate_limit_with_player_scoped_policy(
 
 
 @pytest.mark.asyncio
-async def test_rejects_rate_limited_request_before_any_lookup(
+async def test_rejects_rate_limited_request_after_identity_check(
     create_room: CreateRoomUseCase,
     existing_player: PlayerRecord,
     player_repository: FakePlayerRepository,
@@ -152,9 +152,25 @@ async def test_rejects_rate_limited_request_before_any_lookup(
     assert raised.value.details["limit"] == game_rules.rooms_per_minute
     assert raised.value.details["window_sec"] == 60
     assert raised.value.details["retry_after_sec"] == 60
-    assert player_repository.id_lookups == []
+    assert player_repository.id_lookups == [existing_player.player_id]
     assert room_repository.active_lookups == []
     assert room_repository.created == []
+
+
+@pytest.mark.asyncio
+async def test_unknown_player_is_unauthenticated_even_when_rate_limited(
+    create_room: CreateRoomUseCase,
+    player_repository: FakePlayerRepository,
+    rate_limiter: FakeRateLimiter,
+) -> None:
+    rate_limiter.allowed = False
+    player_id = PlayerId.generate()
+
+    with pytest.raises(UnauthenticatedError):
+        await create_room.execute(CreateRoomCommand(player_id=player_id.value))
+
+    assert player_repository.id_lookups == [player_id]
+    assert rate_limiter.calls == []
 
 
 @pytest.mark.asyncio
@@ -178,15 +194,15 @@ async def test_rejects_player_already_in_active_room(
     create_room: CreateRoomUseCase,
     existing_player: PlayerRecord,
     room_repository: FakeRoomRepository,
-    active_room_record: RoomRecord,
+    waiting_room_record: RoomRecord,
     code_generator: FakeCodeGenerator,
 ) -> None:
-    room_repository.seed_active(active_room_record)
+    room_repository.seed_active(waiting_room_record)
 
     with pytest.raises(AlreadyInRoomError) as raised:
         await create_room.execute(_command(existing_player))
 
-    assert raised.value.details["room_code"] == active_room_record.code.value
+    assert raised.value.details["room_code"] == waiting_room_record.code.value
     assert room_repository.active_lookups == [existing_player.player_id]
     assert room_repository.created == []
     assert code_generator.calls == 0
@@ -210,9 +226,9 @@ async def test_retries_when_generated_code_is_taken(
     existing_player: PlayerRecord,
     room_repository: FakeRoomRepository,
     code_generator: FakeCodeGenerator,
-    active_room_record: RoomRecord,
+    waiting_room_record: RoomRecord,
 ) -> None:
-    room_repository.seed_room(active_room_record)
+    room_repository.seed_room(waiting_room_record)
 
     result = await create_room.execute(_command(existing_player))
 

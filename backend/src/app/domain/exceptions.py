@@ -22,6 +22,42 @@ class InvalidUsernameError(DomainError):
     code = "USERNAME_INVALID"
 
 
+class InvalidRoomCodeError(DomainError):
+    """Room code is not a 4-character code from the unambiguous alphabet."""
+
+    code = "VALIDATION_ERROR"
+
+
+class InvalidPlayerIdError(DomainError):
+    """player_id is not a valid UUID string."""
+
+    code = "VALIDATION_ERROR"
+
+
+class InvalidMatchIdError(DomainError):
+    """match_id is not a valid UUID string."""
+
+    code = "VALIDATION_ERROR"
+
+
+class InvalidFinishReasonError(DomainError):
+    """Finish reason is not one of ``timer``/``forfeit``/``aborted``."""
+
+    code = "VALIDATION_ERROR"
+
+
+class InvalidAvatarModeError(DomainError):
+    """Avatar mode is not one of ``webcam``/``avatar``."""
+
+    code = "VALIDATION_ERROR"
+
+
+class InvalidCursorPositionError(DomainError):
+    """Cursor coordinates ``x``/``y`` are outside the normalized ``[0, 1]`` range."""
+
+    code = "VALIDATION_ERROR"
+
+
 class UsernameTakenError(DomainError):
     """Username is already taken by another player."""
 

@@ -12,13 +12,34 @@ from ..enums import CursorInputResult, FinishReason, MatchState
 from ..events import GoalScored, MatchFinished, Respawn
 from ..exceptions import InvalidRoomStateError
 from ..services.physics import advance_potato
-from ..value_objects import Geometry, MatchId, PlayerId, Position, RoomCode, Velocity
+from ..value_objects import (
+    Geometry,
+    MatchId,
+    MatchParticipant,
+    PlayerId,
+    Position,
+    RoomCode,
+    Velocity,
+)
 from .cursor import Cursor
 from .player import Player
 from .potato import Potato
 
 if TYPE_CHECKING:
     from .room import Room
+
+
+def _require_aware_utc(now: dt.datetime) -> dt.datetime:
+    """Normalize an injected instant, rejecting naive datetimes.
+
+    ``Match`` never reads the system clock: the application ``Clock`` owns the
+    wall-clock instant. Keeping every timestamp aware and in UTC makes the
+    persisted values and the values sent to the frontend unambiguous.
+    """
+
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise ValueError("now must be a timezone-aware datetime")
+    return now.astimezone(dt.UTC)
 
 
 @final
@@ -30,11 +51,16 @@ class Match:
     Rules and behaviour are specified in ``docs/game-rules.md``. Consequences
     (``game_state``, goals, finish) are emitted as domain events from
     ``tick``/``forfeit``/``abort``; broadcasting is an outer-layer concern.
+
+    Wall-clock metadata (``created_at``, ``started_at``, ``ended_at``) is
+    injected by the caller on every entry point. The simulation itself is
+    driven by ``tick(dt)``/``elapsed_sec``, so the authoritative clock shared
+    with the frontend is ``seq`` + ``t``, not the server clock.
     """
 
     room_code: RoomCode
     match_id: MatchId = field(default_factory=MatchId.generate)
-    players: list[Player] = field(default_factory=list)
+    participants: list[MatchParticipant] = field(default_factory=list)
     state: MatchState = field(default_factory=lambda: MatchState.WAITING)
     rules: GameRulesConfig | None = None
     geometry: Geometry | None = None
@@ -50,7 +76,7 @@ class Match:
     loser_id: PlayerId | None = None
     finish_reason: FinishReason | None = None
     draw: bool = False
-    created_at: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.UTC))
+    created_at: dt.datetime = field(kw_only=True)
     _rng: random.Random = field(
         default_factory=random.Random, repr=False, compare=False
     )
@@ -64,9 +90,10 @@ class Match:
             self.winner_id = PlayerId(self.winner_id)
         if isinstance(self.loser_id, str):
             self.loser_id = PlayerId(self.loser_id)
+        self.created_at = _require_aware_utc(self.created_at)
 
     @classmethod
-    def create_from_room(cls, room: Room) -> Match:
+    def create_from_room(cls, room: Room, *, now: dt.datetime) -> Match:
         if not room.is_waiting:
             raise InvalidRoomStateError(
                 message="Cannot create match from non-waiting room",
@@ -82,7 +109,19 @@ class Match:
             )
 
         return cls(
-            room_code=room.code, players=list(room.players), state=MatchState.WAITING
+            room_code=room.code,
+            participants=[
+                MatchParticipant(
+                    player=Player(
+                        id=member.player.id,
+                        username=member.player.username,
+                    ),
+                    avatar_mode=member.avatar_mode,
+                )
+                for member in room.members
+            ],
+            state=MatchState.WAITING,
+            created_at=_require_aware_utc(now),
         )
 
     @property
@@ -110,8 +149,14 @@ class Match:
         return self.respawn_remaining_sec > 0.0
 
     @property
+    def players(self) -> list[Player]:
+        """Players in match order; avatar modes live in ``participants``."""
+
+        return [participant.player for participant in self.participants]
+
+    @property
     def player_ids(self) -> list[PlayerId]:
-        return [player.id for player in self.players]
+        return [participant.player_id for participant in self.participants]
 
     @property
     def remaining_sec(self) -> float:
@@ -135,7 +180,7 @@ class Match:
             "PlayerId must be a valid string, Player instance or PlayerId instance"
         )
 
-    def start(self, rules: GameRulesConfig, now: dt.datetime | None = None) -> None:
+    def start(self, rules: GameRulesConfig, *, now: dt.datetime) -> None:
         """Turn a WAITING match into an ACTIVE one (``docs/game-rules.md`` §4)."""
 
         if not self.is_waiting:
@@ -143,12 +188,13 @@ class Match:
                 message=f"Can start match only from {MatchState.WAITING.name} state",
                 details={"current_state": self.state.value},
             )
-        if len(self.players) < rules.max_players:
+        if len(self.participants) < rules.max_players:
             raise InvalidRoomStateError(
                 message=f"Cannot start match: need {rules.max_players} players",
-                details={"player_count": len(self.players)},
+                details={"player_count": len(self.participants)},
             )
 
+        started_at = _require_aware_utc(now)
         self.rules = rules
         self._rng = random.Random(rules.rng_seed)
         self.geometry = Geometry.for_players(
@@ -169,7 +215,7 @@ class Match:
         self.seq = 0
         self.elapsed_sec = 0.0
         self.respawn_remaining_sec = 0.0
-        self.started_at = now if now is not None else dt.datetime.now(dt.UTC)
+        self.started_at = started_at
         self.ended_at = None
         self.winner_id = None
         self.loser_id = None
@@ -184,7 +230,8 @@ class Match:
         player_id: Player | PlayerId | str,
         x: float,
         y: float,
-        now: dt.datetime | None = None,
+        *,
+        now: dt.datetime,
     ) -> CursorInputResult:
         """Validate and apply one ``cursor_move`` sample (``docs/game-rules.md`` §10)."""
 
@@ -200,7 +247,7 @@ class Match:
             return CursorInputResult.OUT_OF_RANGE
 
         assert self.rules is not None
-        moment = now if now is not None else dt.datetime.now(dt.UTC)
+        moment = _require_aware_utc(now)
         new_position = Position(float(x), float(y))
 
         if cursor.last_input_at is None:
@@ -220,7 +267,9 @@ class Match:
         cursor.move_to(new_position, elapsed=elapsed, now=moment)
         return CursorInputResult.ACCEPTED
 
-    def tick(self, dt: float) -> list[GoalScored | Respawn | MatchFinished]:
+    def tick(
+        self, dt: float, *, now: dt.datetime
+    ) -> list[GoalScored | Respawn | MatchFinished]:
         """Advance the simulation by ``dt`` seconds; see ``docs/game-rules.md`` §5."""
 
         if not self.is_active or self.rules is None or self.geometry is None:
@@ -229,6 +278,7 @@ class Match:
                 details={"current_state": self.state.value},
             )
 
+        now = _require_aware_utc(now)
         rules = self.rules
         events: list[GoalScored | Respawn | MatchFinished] = []
         self.seq += 1
@@ -277,11 +327,11 @@ class Match:
                 )
 
         if self.is_time_over:
-            events.append(self.finish_by_timer())
+            events.append(self.finish_by_timer(now=now))
 
         return events
 
-    def finish_by_timer(self) -> MatchFinished:
+    def finish_by_timer(self, *, now: dt.datetime) -> MatchFinished:
         """End at ``timer = 0``; winner = fewer conceded, equal = draw (§9)."""
 
         if not self.is_active:
@@ -294,7 +344,11 @@ class Match:
         distinct = set(scores.values())
         if len(distinct) <= 1:
             return self._finalize(
-                FinishReason.TIMER, winner_id=None, loser_id=None, draw=True
+                FinishReason.TIMER,
+                winner_id=None,
+                loser_id=None,
+                draw=True,
+                now=now,
             )
 
         min_score = min(scores.values())
@@ -302,15 +356,24 @@ class Match:
         winner_id = next(pid for pid, value in scores.items() if value == min_score)
         loser_id = next(pid for pid, value in scores.items() if value == max_score)
         return self._finalize(
-            FinishReason.TIMER, winner_id=winner_id, loser_id=loser_id, draw=False
+            FinishReason.TIMER,
+            winner_id=winner_id,
+            loser_id=loser_id,
+            draw=False,
+            now=now,
         )
 
-    def timeout(self) -> MatchFinished:
+    def timeout(self, *, now: dt.datetime) -> MatchFinished:
         """Backwards-friendly alias for ``finish_by_timer``."""
 
-        return self.finish_by_timer()
+        return self.finish_by_timer(now=now)
 
-    def forfeit(self, leaving_player: Player | PlayerId | str) -> MatchFinished:
+    def forfeit(
+        self,
+        leaving_player: Player | PlayerId | str,
+        *,
+        now: dt.datetime,
+    ) -> MatchFinished:
         """Opponent left / heartbeat timeout: the other player wins (§11)."""
 
         if not self.is_active:
@@ -328,21 +391,33 @@ class Match:
 
         winner_id = next(pid for pid in self.player_ids if pid != leaver)
         return self._finalize(
-            FinishReason.FORFEIT, winner_id=winner_id, loser_id=leaver, draw=False
+            FinishReason.FORFEIT,
+            winner_id=winner_id,
+            loser_id=leaver,
+            draw=False,
+            now=now,
         )
 
-    def abort(self) -> MatchFinished | None:
+    def abort(self, *, now: dt.datetime) -> MatchFinished | None:
         """Both players left / host closed the room: no result, not persisted (§11)."""
 
         if self.is_finished:
             return None
         return self._finalize(
-            FinishReason.ABORTED, winner_id=None, loser_id=None, draw=False
+            FinishReason.ABORTED,
+            winner_id=None,
+            loser_id=None,
+            draw=False,
+            now=now,
         )
 
     def to_game_state(self) -> dict:
         """Serialize the current tick for the ``game_state`` event (``§2.6``)."""
 
+        avatar_modes = {
+            participant.player_id: participant.avatar_mode.value
+            for participant in self.participants
+        }
         return {
             "seq": self.seq,
             "t": round(self.elapsed_sec, 3),
@@ -351,6 +426,7 @@ class Match:
                     "player_id": str(cursor.player_id),
                     "x": cursor.position.x,
                     "y": cursor.position.y,
+                    "avatar_mode": avatar_modes[cursor.player_id],
                 }
                 for cursor in self.cursors
             ],
@@ -371,6 +447,7 @@ class Match:
         winner_id: PlayerId | None,
         loser_id: PlayerId | None,
         draw: bool,
+        now: dt.datetime,
     ) -> MatchFinished:
         if self.is_finished:
             raise InvalidRoomStateError(
@@ -378,6 +455,7 @@ class Match:
                 details={"current_state": self.state.value},
             )
 
+        ended_at = _require_aware_utc(now)
         self.state = (
             MatchState.ABORTED if reason is FinishReason.ABORTED else MatchState.ENDED
         )
@@ -385,7 +463,7 @@ class Match:
         self.winner_id = winner_id
         self.loser_id = loser_id
         self.draw = draw
-        self.ended_at = dt.datetime.now(dt.UTC)
+        self.ended_at = ended_at
         self.respawn_remaining_sec = 0.0
 
         return MatchFinished(
@@ -443,6 +521,6 @@ class Match:
             f"Match(id={self.match_id!r}, "
             f"room={self.room_code!r}, "
             f"state={self.state.value!r}, "
-            f"players={len(self.players)}, "
+            f"participants={len(self.participants)}, "
             f"score={ {str(k): v for k, v in self.score.items()} })"
         )

@@ -120,6 +120,27 @@ class TestAdvancePotato:
         assert velocity.vx < 0.0
         assert CENTER.distance_to(position) <= 0.5
 
+    def test_cursor_bounce_ignores_wall_restitution(self) -> None:
+        cursor = (Position(0.45, 0.5), Velocity(0.0, 0.0))
+
+        _, velocity = advance_potato(
+            Position(0.3, 0.5),
+            Velocity(0.5, 0.0),
+            0.6,
+            cursors=[cursor],
+            arena_center=CENTER,
+            arena_radius=0.5,
+            potato_radius=0.035,
+            cursor_radius=0.055,
+            wall_restitution=0.0,
+            cursor_bounce_transfer=0.0,
+            min_speed=0.1,
+            max_speed=1.5,
+        )
+
+        assert velocity.vx < 0.0
+        assert math.isclose(abs(velocity.vx), 0.5)
+
     def test_cursor_speed_adds_energy(self) -> None:
         moving_cursor = (Position(0.45, 0.5), Velocity(0.5, 0.0))
 

@@ -32,10 +32,16 @@ class AlreadyInRoomError(ApplicationError):
     code = "ALREADY_IN_ROOM"
 
 
-class NotInRoomError(ApplicationError):
-    """Action requires the player to be in a room."""
+class RoomCodeConflictError(ApplicationError):
+    """Storage rejected a room code because it is already taken."""
 
-    code = "NOT_IN_ROOM"
+    code = "ROOM_CODE_CONFLICT"
+
+
+class ActiveRoomConflictError(ApplicationError):
+    """Storage rejected a room because its host already has an active room."""
+
+    code = "ACTIVE_ROOM_CONFLICT"
 
 
 class TooManyRequestsError(ApplicationError):
@@ -54,3 +60,9 @@ class UnauthenticatedError(ApplicationError):
     """Authentication required (missing/invalid/expired token)."""
 
     code = "UNAUTHENTICATED"
+
+
+class JoinTimeoutError(ApplicationError):
+    """Client did not send join_room within the allowed time."""
+
+    code = "JOIN_TIMEOUT"

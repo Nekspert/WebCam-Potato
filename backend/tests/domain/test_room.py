@@ -56,10 +56,10 @@ class TestRoomBasics:
             Player(username=Username("alice")),
             avatar_mode=AvatarMode.WEBCAM,
             ttl=TTL,
-            code="ab12",  # type: ignore[arg-type]
+            code="ab23",  # type: ignore[arg-type]
         )
 
-        assert r.code.value == "AB12"
+        assert r.code.value == "AB23"
 
     def test_accepts_created_at(self) -> None:
         r = Room.create(
@@ -127,6 +127,60 @@ class TestRoomReady:
         with pytest.raises(NotInRoomError):
             r.mark_ready(PlayerId.generate(), True)
 
+    def test_mark_ready_rejected_when_match_is_running(self) -> None:
+        r = _room()
+        alice = r.members[0].player
+        bob = Player(username=Username("bob"))
+        r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
+        r.mark_ready(alice.id, True)
+        r.mark_ready(bob.id, True)
+        r.start_match(now=NOW)
+
+        with pytest.raises(InvalidRoomStateError) as raised:
+            r.mark_ready(bob.id, True)
+
+        assert raised.value.details["current_state"] == RoomState.RUNNING.value
+
+    def test_mark_ready_rejected_when_room_is_finished(self) -> None:
+        r = _room()
+        alice = r.members[0].player
+        r.close()
+
+        with pytest.raises(InvalidRoomStateError) as raised:
+            r.mark_ready(alice.id, True)
+
+        assert raised.value.details["current_state"] == RoomState.FINISHED.value
+
+    def test_all_ready_requires_full_composition(self) -> None:
+        r = _room()
+        alice = r.members[0].player
+        bob = Player(username=Username("bob"))
+
+        assert r.all_ready is False
+
+        r.mark_ready(alice.id, True)
+
+        assert r.all_ready is False  # full? no: 1/2
+
+        r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
+
+        assert r.all_ready is False  # everyone ready? no: bob is not
+
+        r.mark_ready(bob.id, True)
+
+        assert r.all_ready is True
+
+    def test_member_ready_reads_member_and_none_for_stranger(self) -> None:
+        r = _room()
+        alice = r.members[0].player
+
+        assert r.member_ready(alice.id) is False
+        assert r.member_ready(PlayerId.generate()) is None
+
+        r.mark_ready(alice.id, True)
+
+        assert r.member_ready(alice.id) is True
+
 
 class TestRoomAddPlayer:
     def test_add_player_joins_not_ready(self) -> None:
@@ -153,8 +207,12 @@ class TestRoomAddPlayer:
 
     def test_cannot_add_when_in_match(self) -> None:
         r = _room()
-        r.add_player(Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM)
-        r.start_match()
+        alice = r.members[0].player
+        bob = Player(username=Username("bob"))
+        r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
+        r.mark_ready(alice.id, True)
+        r.mark_ready(bob.id, True)
+        r.start_match(now=NOW)
 
         with pytest.raises(InvalidRoomStateError):
             r.add_player(
@@ -199,30 +257,46 @@ class TestRoomLifecycle:
     def teardown_method(self, method: Callable) -> None:
         del self.r
 
-    def test_start_match_requires_waiting(self) -> None:
-        self.r.add_player(
-            Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM
-        )
+    def _fill_and_ready(self) -> tuple[Player, Player]:
+        alice = self.r.members[0].player
+        bob = Player(username=Username("bob"))
+        self.r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
+        self.r.mark_ready(alice.id, True)
+        self.r.mark_ready(bob.id, True)
+        return alice, bob
 
-        self.r.start_match()
+    def test_start_match_requires_waiting(self) -> None:
+        self._fill_and_ready()
+        self.r.start_match(now=NOW)
 
         with pytest.raises(InvalidRoomStateError):
-            self.r.start_match()
+            self.r.start_match(now=NOW)
 
     def test_start_match_requires_two_players(self) -> None:
         with pytest.raises(InvalidRoomStateError):
-            self.r.start_match()
+            self.r.start_match(now=NOW)
+
+    def test_start_match_requires_all_players_ready(self) -> None:
+        alice = self.r.members[0].player
+        bob = Player(username=Username("bob"))
+        self.r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
+        self.r.mark_ready(alice.id, True)
+
+        with pytest.raises(InvalidRoomStateError) as raised:
+            self.r.start_match(now=NOW)
+
+        assert raised.value.details["not_ready_player_ids"] == [bob.id.value]
+        assert self.r.is_waiting is True
 
     def test_start_match_sets_state_and_match_id(self) -> None:
-        self.r.add_player(
-            Player(username=Username("bob")), avatar_mode=AvatarMode.WEBCAM
-        )
+        self._fill_and_ready()
 
-        match = self.r.start_match()
+        match = self.r.start_match(now=NOW)
 
         assert self.r.is_running is True
         assert self.r.current_match_id is not None
         assert match.match_id.value == self.r.current_match_id
+        assert match.created_at == NOW
 
     def test_close_idempotent(self) -> None:
         self.r.close()
@@ -233,19 +307,38 @@ class TestRoomLifecycle:
 
     def test_remove_player_from_waiting(self) -> None:
         alice = self.r.members[0].player
-
-        self.r.remove_player(alice)
-
-        assert self.r.player_count == 0
-        assert self.r.is_waiting is True
-
-    def test_remove_player_from_in_match_closes_room(self) -> None:
         bob = Player(username=Username("bob"))
         self.r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
 
-        self.r.start_match()
-
         self.r.remove_player(bob)
 
-        assert self.r.is_finished is True
-        assert self.r.current_match_id is None
+        assert self.r.player_count == 1
+        assert self.r.members[0].player == alice
+        assert self.r.is_waiting is True
+
+    def test_remove_player_rejected_in_match(self) -> None:
+        _, bob = self._fill_and_ready()
+        self.r.start_match(now=NOW)
+
+        with pytest.raises(InvalidRoomStateError) as raised:
+            self.r.remove_player(bob)
+
+        assert raised.value.details["current_state"] == RoomState.RUNNING.value
+        assert self.r.is_running is True
+        assert self.r.current_match_id is not None
+        assert self.r.player_count == 2
+
+    def test_remove_member_by_id(self) -> None:
+        alice = self.r.members[0].player
+        bob = Player(username=Username("bob"))
+        self.r.add_player(bob, avatar_mode=AvatarMode.WEBCAM)
+
+        self.r.remove_member(bob.id)
+
+        assert self.r.player_count == 1
+        assert self.r.members[0].player == alice
+        assert self.r.is_waiting is True
+
+    def test_remove_member_rejects_stranger(self) -> None:
+        with pytest.raises(NotInRoomError):
+            self.r.remove_member(PlayerId.generate())

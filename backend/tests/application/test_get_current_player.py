@@ -21,7 +21,7 @@ async def test_returns_profile_for_existing_player(
     player_repository: FakePlayerRepository,
     existing_player_record: PlayerRecord,
 ) -> None:
-    player_repository.existing = existing_player_record
+    player_repository.seed(existing_player_record)
 
     result = await get_current_player.execute(_query(existing_player_record))
 
@@ -36,11 +36,8 @@ async def test_returns_profile_for_existing_player(
 @pytest.mark.asyncio
 async def test_raises_unauthenticated_when_player_unknown(
     get_current_player: GetCurrentPlayerUseCase,
-    player_repository: FakePlayerRepository,
     room_repository: FakeRoomRepository,
 ) -> None:
-    player_repository.existing = None
-
     with pytest.raises(UnauthenticatedError):
         await get_current_player.execute(
             GetCurrentPlayerQuery(player_id=PlayerId.generate().value),
@@ -55,14 +52,14 @@ async def test_returns_current_room_code_when_in_active_room(
     player_repository: FakePlayerRepository,
     room_repository: FakeRoomRepository,
     existing_player_record: PlayerRecord,
-    active_room_record: RoomRecord,
+    waiting_room_record: RoomRecord,
 ) -> None:
-    player_repository.existing = existing_player_record
-    room_repository.active_room = active_room_record
+    player_repository.seed(existing_player_record)
+    room_repository.active_room = waiting_room_record
 
     result = await get_current_player.execute(_query(existing_player_record))
 
-    assert result.current_room_code == active_room_record.code.value
+    assert result.current_room_code == waiting_room_record.code.value
 
 
 @pytest.mark.asyncio
@@ -72,7 +69,7 @@ async def test_returns_none_current_room_code_when_no_active_room(
     room_repository: FakeRoomRepository,
     existing_player_record: PlayerRecord,
 ) -> None:
-    player_repository.existing = existing_player_record
+    player_repository.seed(existing_player_record)
     room_repository.active_room = None
 
     result = await get_current_player.execute(_query(existing_player_record))
@@ -87,7 +84,7 @@ async def test_looks_up_player_and_active_room_by_player_id(
     room_repository: FakeRoomRepository,
     existing_player_record: PlayerRecord,
 ) -> None:
-    player_repository.existing = existing_player_record
+    player_repository.seed(existing_player_record)
 
     await get_current_player.execute(_query(existing_player_record))
 
