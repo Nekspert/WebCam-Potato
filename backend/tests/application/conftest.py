@@ -12,7 +12,9 @@ from app.application.use_cases import (
     ExpireIdleRoomsUseCase,
     FinishMatchUseCase,
     GetCurrentPlayerUseCase,
+    GetLeaderboardUseCase,
     GetRoomUseCase,
+    GetRtcConfigUseCase,
     HandleDisconnectUseCase,
     HandleHeartbeatUseCase,
     HandleReconnectUseCase,
@@ -24,7 +26,7 @@ from app.application.use_cases import (
     SetReadyUseCase,
     StartMatchUseCase,
 )
-from app.core.config import FrontendConfig, GameRulesConfig
+from app.core.config import FrontendConfig, GameRulesConfig, TURNConfig
 from app.domain.enums import RoomState
 from app.domain.value_objects import PlayerId, RoomCode, Username
 from tests.application.fakes import (
@@ -32,6 +34,7 @@ from tests.application.fakes import (
     FakeCodeGenerator,
     FakeConnectionRegistry,
     FakeGraceScheduler,
+    FakeLeaderboardRepository,
     FakeMatchRepository,
     FakeMatchStore,
     FakePlayerRepository,
@@ -75,6 +78,11 @@ def room_repository() -> FakeRoomRepository:
 
 
 @pytest.fixture()
+def leaderboard_repository() -> FakeLeaderboardRepository:
+    return FakeLeaderboardRepository()
+
+
+@pytest.fixture()
 def get_current_player(
     player_repository: FakePlayerRepository,
     room_repository: FakeRoomRepository,
@@ -95,6 +103,18 @@ def get_room(
         _limiter=rate_limiter,
         _rules=game_rules,
     )
+
+
+@pytest.fixture()
+def get_leaderboard(
+    leaderboard_repository: FakeLeaderboardRepository,
+) -> GetLeaderboardUseCase:
+    return GetLeaderboardUseCase(_leaderboard=leaderboard_repository)
+
+
+@pytest.fixture()
+def get_rtc_config(clock: FakeClock) -> GetRtcConfigUseCase:
+    return GetRtcConfigUseCase(_clock=clock, _turn=TURNConfig())
 
 
 @pytest.fixture()
