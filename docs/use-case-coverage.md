@@ -443,3 +443,12 @@ Precondition: `match.is_ended` (`timer`/`forfeit`, включая ничью). `
 - **Узкое окно idle-sweep.** Между `find_idle` и `gateway.close` игрок может переподключиться; `close` адресуется по `(room_code, player_id)` и закроет новый сокет, а не старый. Вероятность мала (переподключение ровно в миллисекундном окне после ≥15 с молчания), последствие — один лишний переподключаемый обрыв; клиент восстанавливается авто-reconnect. Устраняется адресацией `close` по handle, когда адаптер появится.
 - **Комната после финала матча (решено).** `FinishMatchUseCase` переводит комнату в `finished` через `room_repository.mark_finished` до кадра `match_finished`: `join_room` → `ROOM_CLOSED` (KC-R7), GET → `ROOM_NOT_FOUND` (KC-R3), `find_active_by_player` такую комнату не считает активной (игрок может создать или войти в другую). Запись-«надгробие» живёт, пока к ней привязаны сокеты, и удаляется `HandleDisconnectUseCase`, когда ушёл последний. Без этого игрок, доигравший матч, оставался бы в `ALREADY_IN_ROOM`, а соперник получал бы ложный `player_disconnected`.
 - **Host покинул лобби (решено).** `host_player_id` — идентичность, а не присутствие (KC-R4): после выхода host'а комната живёт до TTL, host может вернуться через `join_room` и удалить её. Гость до этого удалить комнату не может (`FORBIDDEN`). Новой роли «передача host'а» в MVP нет.
+
+## 8. План тестирования инфраструктуры (когда появятся адаптеры)
+
+- **Unit-тесты use case'ов** — только `FakeStartScheduler`/`FakeGraceScheduler`, которые записывают `schedule`/`cancel`; никаких реальных `sleep`.
+- **Тест asyncio-адаптера планировщика** — `delay_seconds=0.01`, `asyncio.Event`: action вызвался; отдельно — `cancel` не даёт action вызваться.
+- **Тест lifespan** — подменить интервалы на маленькие, поднять приложение через `TestClient`, проверить, что фоновые проходы вызываются, а shutdown отменяет задачи.
+- **Тест `ExpireIdleRooms`** — fake clock + fake repo: просроченная `waiting` удаляется; `running` пропускается; комната с новым `expires_at` пропускается; порядок эффектов `cancel → delete → close_room`.
+- **Тест гонки `ExpireIdleRooms`** — репозиторий возвращает комнату, которая между `find_expired` и `find_by_code_for_update` стала `running`; use case не должен её удалять.
+- **Тест PostgreSQL-адаптера (после выбора UoW/version)** — два параллельных `join_room` в комнату 1/2: один проходит, второй получает `ROOM_FULL`/`ALREADY_IN_ROOM`, в комнате ровно двое; проверить, что `FOR UPDATE` держится до `COMMIT`, а не до возврата из метода.
