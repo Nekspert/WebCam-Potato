@@ -181,6 +181,8 @@ class FakeRoomRepository:
         self.deleted: list[RoomCode] = []
         self.finished_marks: list[RoomCode] = []
         self.created: list[Room] = []
+        self.create_errors: list[Exception] = []
+        self.active_room_on_create_error: RoomRecord | None = None
         self.saved_rooms: list[Room] = []
 
     def seed_active(self, record: RoomRecord) -> None:
@@ -224,6 +226,12 @@ class FakeRoomRepository:
         )
 
     async def create(self, room: Room) -> RoomRecord:
+        if self.create_errors:
+            error = self.create_errors.pop(0)
+            if self.active_room_on_create_error is not None:
+                self.active_room = self.active_room_on_create_error
+            raise error
+
         self.created.append(room)
 
         room_record = self.record_of(room)

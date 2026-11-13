@@ -6,7 +6,9 @@ from app.application.dto.commands import CreateRoomCommand
 from app.application.dto.read_models import PlayerRecord, RoomRecord
 from app.application.dto.results import RoomPlayerResult
 from app.application.exceptions import (
+    ActiveRoomConflictError,
     AlreadyInRoomError,
+    RoomCodeConflictError,
     TooManyRequestsError,
     UnauthenticatedError,
 )
@@ -235,3 +237,54 @@ async def test_retries_when_generated_code_is_taken(
     assert code_generator.issued == [RoomCode("A7K2"), RoomCode("B8L3")]
     assert result.room_code == "B8L3"
     assert [room.code for room in room_repository.created] == [RoomCode("B8L3")]
+
+
+@pytest.mark.asyncio
+async def test_retries_when_storage_rejects_code_race(
+    create_room: CreateRoomUseCase,
+    existing_player: PlayerRecord,
+    room_repository: FakeRoomRepository,
+    code_generator: FakeCodeGenerator,
+) -> None:
+    room_repository.create_errors.append(RoomCodeConflictError("code taken"))
+
+    result = await create_room.execute(_command(existing_player))
+
+    assert code_generator.issued == [RoomCode("A7K2"), RoomCode("B8L3")]
+    assert result.room_code == "B8L3"
+    assert [room.code for room in room_repository.created] == [RoomCode("B8L3")]
+
+
+@pytest.mark.asyncio
+async def test_translates_storage_active_room_conflict(
+    create_room: CreateRoomUseCase,
+    existing_player: PlayerRecord,
+    room_repository: FakeRoomRepository,
+) -> None:
+    room_repository.create_errors.append(
+        ActiveRoomConflictError(
+            "Player already has an active room",
+            {"room_code": "Z9Y8"},
+        )
+    )
+
+    with pytest.raises(AlreadyInRoomError) as raised:
+        await create_room.execute(_command(existing_player))
+
+    assert raised.value.details == {"room_code": "Z9Y8"}
+
+
+@pytest.mark.asyncio
+async def test_active_room_conflict_falls_back_to_repository_lookup(
+    create_room: CreateRoomUseCase,
+    existing_player: PlayerRecord,
+    room_repository: FakeRoomRepository,
+    waiting_room_record: RoomRecord,
+) -> None:
+    room_repository.create_errors.append(ActiveRoomConflictError("conflict"))
+    room_repository.active_room_on_create_error = waiting_room_record
+
+    with pytest.raises(AlreadyInRoomError) as raised:
+        await create_room.execute(_command(existing_player))
+
+    assert raised.value.details == {"room_code": waiting_room_record.code.value}
