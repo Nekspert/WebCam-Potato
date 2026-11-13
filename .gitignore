@@ -30,6 +30,9 @@ dist/
 # ── Local compose overrides ─────────────────────────────────────────────────
 docker-compose.override.yml
 
+# ── TURN TLS certificates (Let's Encrypt / mkcert) ──────────────────────────
+infrastructure/coturn/certs/
+
 # ── Playwright / test artefacts ─────────────────────────────────────────────
 playwright-report/
 test-results/

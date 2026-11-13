@@ -1,10 +1,13 @@
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from app.application.dto.commands import CreateRoomCommand
+from app.application.dto.read_models import RoomRecord
 from app.application.dto.results import RoomCreatedResult, RoomPlayerResult
 from app.application.exceptions import (
+    ActiveRoomConflictError,
     AlreadyInRoomError,
+    RoomCodeConflictError,
     TooManyRequestsError,
     UnauthenticatedError,
 )
@@ -63,20 +66,12 @@ class CreateRoomUseCase:
                 details={"room_code": active_room.code.value},
             )
 
-        code = self._generator.next_code()
-        while await self._rooms.find_by_code(code) is not None:
-            code = self._generator.next_code()
-
         now = self._clock.now()
-        room = Room.create(
+        record = await self._create_room(
             Player(id=player.player_id, username=player.username),
-            avatar_mode=AvatarMode.WEBCAM,
-            code=code,
-            created_at=now,
+            now=now,
             ttl=timedelta(seconds=self._rules.room_existing_timeout),
-            max_players=self._rules.max_players,
         )
-        record = await self._rooms.create(room)
 
         return RoomCreatedResult(
             room_code=record.code.value,
@@ -96,4 +91,53 @@ class CreateRoomUseCase:
             share_url=self._frontend.share_url_template.format(
                 room_code=record.code.value
             ),
+        )
+
+    CODE_ATTEMPTS = 10
+
+    async def _create_room(
+        self, player: Player, *, now: datetime, ttl: timedelta
+    ) -> RoomRecord:
+        """Create a room, retrying a code race lost at the storage boundary.
+
+        ``find_by_code`` is only a cheap pre-check: another process can take
+        the code before ``create``. The adapter reports that race as
+        ``RoomCodeConflictError``; the use case asks the generator for the next
+        code instead of leaking a 500. ``ActiveRoomConflictError`` means the
+        pre-check itself raced with another create and is translated to the
+        contract's ``ALREADY_IN_ROOM``.
+        """
+
+        for _ in range(self.CODE_ATTEMPTS):
+            code = self._generator.next_code()
+            if await self._rooms.find_by_code(code) is not None:
+                continue
+
+            room = Room.create(
+                player,
+                avatar_mode=AvatarMode.WEBCAM,
+                code=code,
+                created_at=now,
+                ttl=ttl,
+                max_players=self._rules.max_players,
+            )
+            try:
+                return await self._rooms.create(room)
+            except RoomCodeConflictError:
+                continue
+            except ActiveRoomConflictError as exc:
+                active_room = await self._rooms.find_active_by_player(player.id)
+                details = (
+                    {"room_code": active_room.code.value}
+                    if active_room is not None
+                    else dict(exc.details)
+                )
+                raise AlreadyInRoomError(
+                    message="Player is already in another active room",
+                    details=details,
+                ) from exc
+
+        raise RoomCodeConflictError(
+            message="Could not allocate a unique room code",
+            details={"attempts": self.CODE_ATTEMPTS},
         )

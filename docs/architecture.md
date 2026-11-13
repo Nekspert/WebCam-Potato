@@ -1308,11 +1308,12 @@ build:
 |---|---|
 | сервисы `web`, `api`, `postgres`, `redis`, `coturn` | §1; пять сервисов MVP |
 | `env_file: ./backend/.env.local` + `APP_ENV=local` | локальные значения одним файлом (§14.2) |
-| опубликованные `8000`, `5432`, `6379`, `3478`/`5349` | отладка с хоста; в проде наружу не выходят |
+| опубликованные `8000`, `5432`, `6379` | отладка с хоста; в проде наружу не выходят |
+| `coturn`: опубликованные `3478`/`5349` TCP+UDP и relay UDP-диапазон (`49160-49200`) | клиенты подключаются к TURN напрямую; nginx — HTTP-прокси, TURN он не проксирует. Альтернатива для Linux-VPS — `network_mode: host` |
 | `healthcheck` у `api` на `/health/ready` | contract §1.1: процесс может быть жив и при этом не готов |
 | `depends_on: {condition: service_healthy}` | API и web стартуют только после готовности БД, а не после старта процесса |
 | `./backend/certs:/app/certs:ro` | ключи RS256 монтируются read-only, не запекаются в образ (§1.9.6) |
-| две сети: `edge` (`web`, `api`) и `back` с `internal: true` (`api`, `postgres`, `redis`, `coturn`) | БД и кэш недоступны из интернета даже при ошибке в `ports` |
+| две сети: `edge` (`web`, `api`, `coturn`) и `back` с `internal: true` (`api`, `postgres`, `redis`) | БД и кэш недоступны из интернета; coturn не может жить только в `back`: у него нет внешнего маршрута, а клиентам нужны его порты |
 | `restart: "no"` | `docker compose up` поднимает стек с нуля, а не возвращает к жизни упавший контейнер |
 
 Ключевые фрагменты:
@@ -1346,9 +1347,25 @@ services:
         BUILD_MODE: local
     depends_on:
       api: {condition: service_healthy}
+
+  coturn:
+    image: coturn/coturn:4.6
+    command: ["-c", "/etc/coturn/turnserver.conf"]
+    volumes:
+      - ./infrastructure/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ./infrastructure/coturn/certs:/etc/coturn/certs:ro
+    ports:
+      - "3478:3478/tcp"
+      - "3478:3478/udp"
+      - "5349:5349/tcp"
+      - "5349:5349/udp"
+      - "49160-49200:49160-49200/udp"
+    networks: [edge]
 ```
 
-TURN в этом режиме выключен (`TURN_ENABLED=false` в `.env.local`): соседи в одной сети соединяются host-кандидатами, а `turn:` без TLS браузер против secure-origin не примет (§1.9.2).
+`turnserver.conf` задаёт `listening-port=3478`, `tls-listening-port=5349`, `min-port=49160`, `max-port=49200`, `use-auth-secret`, `realm`, `cert`/`pkey`, `fingerprint`, `no-multicast-peers`. Секрет (`static-auth-secret`) приходит из окружения/секрета и в репозитории не хранится; TLS-сертификаты coturn (Let's Encrypt на VPS или mkcert на LAN) монтируются из `infrastructure/coturn/certs` и тоже не коммитятся. На VPS за 1:1 NAT добавляется `external-ip=<public>/<private>`; на Linux-VPS можно заменить `ports` на `network_mode: host`, чтобы не публиковать relay-диапазон по одному порту (тогда `ports` и `networks` у сервиса не задаются). На Docker Desktop (Windows/macOS) host networking ограничен — используйте `ports`.
+
+TURN в этом режиме по умолчанию выключен (`TURN_ENABLED=false` в `.env.local`): соседи в одной сети без AP isolation соединяются host-кандидатами. Если сеть гостевая/AP isolation или запрещён multicast, включите TURN и оставьте `turn:<LAN-IP>:3478`: `turn:` проходит и с HTTPS-страницы (Mixed Content касается HTTP/WS-запросов, а не TURN), а `turns:` нужен для сетей, где фильтруется UDP/plaintext TURN, и требует доверенного сертификата на клиентах.
 
 ## 14.4 `docker-compose.prod.yml` — overlay прод-режима
 
@@ -1359,11 +1376,13 @@ TURN в этом режиме выключен (`TURN_ENABLED=false` в `.env.lo
 | `APP_ENV=prod` | включает guard rails: без ключей, с `DEBUG=true`, с loopback в CORS или без TURN процесс не стартует (KC-A6) |
 | `env_file: !override [./backend/.env.prod]` | прод-файл целиком, без остатков локального (обычный список мерджится, а не заменяется) |
 | `command: … --workers 1` | состояние матча в памяти процесса; второй worker увидит другую комнату (риск R-05) |
-| публикуется только `80`/`443` у `web` | наружу — один входной nginx; `api`, БД и coturn — во внутренней сети |
+| публикуются `80`/`443` у `web` и TURN-порты `3478`/`5349` + relay UDP-диапазон у `coturn` | один входной nginx для HTTP(S); TURN идёт напрямую в coturn, nginx не проксирует UDP; `api` и БД наружу не выходят |
 | `restart: unless-stopped` | переживание перезагрузки/перезагрузки сервиса на хосте |
 | `logging: json-file` с `max-size`/`max-file` | без лимита логи съедают диск хоста |
-| coturn: `TURN_*` из секретов, TLS-сертификаты монтируются, открыт relay-диапазон | §1.8/§1.9.2: короткоживущие credentials по общему секрету и только `turns:` |
+| coturn: `TURN_*` из секретов, TLS-сертификаты монтируются, relay-диапазон открыт в firewall/security group, `external-ip` при NAT VPS | §1.8/§1.9.1: короткоживущие credentials по общему секрету; `turns:` на 5349; клиенты ходят на публичный адрес coturn, а не через nginx |
 | `mem_limit` / `mem_reservation` для `api` | игра держит WebRTC-состояние в памяти; лимит делает OOM явным, а не «контейнер молча перезапустился» (`deploy.resources` вне Swarm compose игнорируется) |
+
+Клиенты получают адреса coturn из `GET /api/v1/rtc/config` (§1.8) и подключаются к нему **напрямую**; nginx в TURN не участвует. Поэтому у coturn либо `network_mode: host` (Linux VPS; в этом режиме `ports` и `networks` у сервиса не задаются), либо published `3478`/`5349` TCP+UDP и relay UDP-диапазон; те же порты должны быть открыты в firewall/security group. `internal: true` без публикации или host-сети делает coturn недоступным, а relay — неработоспособным.
 
 Требуется Compose v2.24+ (тег `!override`). На старых версиях альтернатива: `env_file` не указывать в базовом файле, а задавать его в каждом из двух compose-файлов.
 
@@ -1389,8 +1408,10 @@ tests/                     # в прод-образе тесты не нужны
 - `.env*` внутри образа;
 - `--workers` больше 1;
 - по Dockerfile на режим;
-- публикация портов БД/coturn наружу в проде;
-- `TURN_ENABLED=true` с `turn:` вместо `turns:` (это локальное значение, §1.9.2).
+- публикация портов БД и HTTP API наружу в проде; у coturn наружу открыты только TURN-порты (`3478`/`5349`) и relay UDP-диапазон — это его штатный вход;
+- coturn только в `internal: true` без published ports/host network — клиенты не достучатся, а relay не выйдет наружу;
+- попытка спрятать TURN за HTTP-nginx: nginx не проксирует TURN, relay-порты идут напрямую;
+- `TURN_ENABLED=true` без `turns:` на публичном деплое: `turns:` остаётся основным, `turn:` — только осознанный fallback (§1.8).
 
 ---
 
@@ -1463,7 +1484,7 @@ static files
 |---|---|
 | `FROM node:22 AS build` + `FROM nginx:alpine` | в runtime-образе нет ни node_modules, ни исходников |
 | `COPY package*.json ./` до `npm ci` | кэш слоёв: правка кода не переустанавливает зависимости |
-| `ARG BUILD_MODE` / `ARG VITE_API_BASE` / `ARG VITE_WS_BASE` / `ARG VITE_TURN_FALLBACK_ENABLED` → `ENV` только на стадии `build` | режим и адреса приходят от деплоя, а не из файла в репозитории (§1.9.5, шаг 4) |
+| `ARG BUILD_MODE` / `ARG VITE_API_BASE` / `ARG VITE_WS_BASE` / `ARG VITE_TURN_FALLBACK_ENABLED` → `ENV` только на стадии `build` | режим и адреса приходят от деплоя, а не из файла в репозитории (§1.9.5) |
 | `RUN npm run build -- --mode $BUILD_MODE` | `VITE_*` инлайнятся именно на этой стадии |
 | `.env*` не копировать | локальный `.env.local` с LAN-адресом иначе попадёт в бандл и уедет в image tag |
 | конфиг nginx копируется из `infrastructure/nginx/default.conf` | конфигурация живёт в репозитории рядом с coturn, а не внутри образа |
