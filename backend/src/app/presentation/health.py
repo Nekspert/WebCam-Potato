@@ -8,24 +8,16 @@
 """
 
 from fastapi import APIRouter, Response, status
-from pydantic import BaseModel, Field
 
-from ..application.readiness import ReadinessReport, ReadinessSource, check_readiness
-from ..core.config import get_project_config
-
-
-class HealthResponse(BaseModel):
-    status: str
-    version: str
-
-
-class ReadinessResponse(HealthResponse):
-    checks: dict[str, str] = Field(default_factory=dict)
+from app.application.readiness import check_readiness, ReadinessSource
+from app.core.config import get_project_config
+from app.presentation.schemas.health import HealthResponse, ReadinessResponse
+from app.presentation.tags import Tag
 
 
 def build_health_router(readiness: ReadinessSource) -> APIRouter:
     """Build the health router bound to a readiness source."""
-    router = APIRouter(tags=["system"])
+    router = APIRouter(tags=[Tag.SYSTEM])
 
     @router.get("/health/live", response_model=HealthResponse, summary="Liveness")
     @router.get(
@@ -46,14 +38,10 @@ def build_health_router(readiness: ReadinessSource) -> APIRouter:
         report = await check_readiness(readiness.probes())
         if not report.ready:
             response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-        return _to_response(report)
+        return ReadinessResponse(
+            status="ok" if report.ready else "unavailable",
+            version=get_project_config().project_version,
+            checks=report.as_details(),
+        )
 
     return router
-
-
-def _to_response(report: ReadinessReport) -> ReadinessResponse:
-    return ReadinessResponse(
-        status="ok" if report.ready else "unavailable",
-        version=get_project_config().project_version,
-        checks=report.as_details(),
-    )
