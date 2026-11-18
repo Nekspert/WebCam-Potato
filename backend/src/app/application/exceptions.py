@@ -66,3 +66,14 @@ class JoinTimeoutError(ApplicationError):
     """Client did not send join_room within the allowed time."""
 
     code = "JOIN_TIMEOUT"
+
+
+class ServiceUnavailableError(ApplicationError):
+    """A required dependency (database, cache, TURN) is unavailable.
+
+    Infrastructure adapters raise this after translating their own driver
+    errors, so presentation maps a transport-neutral condition to 503
+    instead of recognizing driver exception types.
+    """
+
+    code = "SERVICE_UNAVAILABLE"

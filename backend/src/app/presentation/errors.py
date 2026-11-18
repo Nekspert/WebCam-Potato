@@ -3,6 +3,12 @@
 Every REST failure leaves the API as ``{"error": {"code", "message",
 "details"}}``. The only place that knows HTTP statuses and WS close codes:
 lower layers raise errors without transport knowledge.
+
+This module decides *status and close code only*. Whether a WS error is
+terminal for the connection is a per-frame decision (contract §2.3:
+``VALIDATION_ERROR`` never closes; ``INVALID_ROOM_STATE`` closes except for
+``cursor_move``) and belongs to the WS transport, next to the frame
+dispatch — a close-code table cannot express it alone.
 """
 
 import logging
@@ -22,6 +28,7 @@ from ..application.exceptions import (
     JoinTimeoutError,
     NotFoundError,
     RoomNotFoundError,
+    ServiceUnavailableError,
     TooManyRequestsError,
     UnauthenticatedError,
 )
@@ -69,6 +76,7 @@ ERROR_TO_HTTP_STATUS: dict[type[Exception], int] = {
     ForbiddenError: 403,
     UnauthenticatedError: 401,
     JoinTimeoutError: 408,
+    ServiceUnavailableError: 503,
 }
 
 # ── WebSocket close code mapping (domain/application errors → WS) ────────────
@@ -121,7 +129,12 @@ def http_status_for(exc: Exception) -> int | None:
 
 
 def ws_close_code_for(exc: Exception) -> int:
-    """WS close code for an error; unknown server failures are ``4500``."""
+    """WS close code for an error; unknown server failures are ``4500``.
+
+    Only meaningful for errors the caller has already decided are terminal:
+    non-terminal frames (``VALIDATION_ERROR``, ``INVALID_ROOM_STATE`` on
+    ``cursor_move``) must not be closed at all and never reach this helper.
+    """
 
     return _mro_lookup(ERROR_TO_WS_CLOSE_CODE, exc) or 4500
 
