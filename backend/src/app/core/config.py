@@ -61,10 +61,17 @@ class AppEnvConfig(BaseModel):
     def is_prod(self) -> bool:
         return self.name == "prod"
 
+    @property
+    def is_local(self) -> bool:
+        return self.name == "local"
+
 
 class LoggingConfig(Settings):
     log_level: Literal["debug", "info", "warning", "error", "critical"] = "info"
     log_format: str = LOG_DEFAULT_FORMAT
+    _backoff_cap: int = 5
+    _default_failure_log_interval: float = 60.0
+    _default_max_backoff: float = 30.0
 
     @property
     def log_level_value(self) -> int:
@@ -267,7 +274,7 @@ class GameRulesConfig(Settings):
 
     tick_rate: int = Field(default=60, ge=1)
     respawn_delay_ms: int = Field(default=800, ge=0)
-    heartbeat_interval: int = Field(default=5, ge=0)
+    heartbeat_interval: int = Field(default=5, ge=1)
     heartbeat_timeout: int = Field(default=15, ge=0)
 
     arena_radius: float = Field(default=0.5, gt=0)
