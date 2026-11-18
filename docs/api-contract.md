@@ -53,7 +53,7 @@
 | Слой | Файл | Что содержит | Знает про HTTP? |
 |------|------|--------------|----------------|
 | **Domain** | `domain/exceptions.py` | Бизнес-правила и validation: `InvalidUsernameError`, `InvalidRoomCodeError`, `InvalidPlayerIdError`, `InvalidMatchIdError`, `InvalidFinishReasonError`, `InvalidAvatarModeError`, `InvalidCursorPositionError`, `InvalidWebRtcSignalError`, `UsernameTakenError`, `RoomFullError`, `RoomClosedError`, `NotInRoomError`, `InvalidRoomStateError` | Нет |
-| **Application** | `application/exceptions.py` | Прикладные: `NotFoundError`, `RoomNotFoundError`, `AlreadyInRoomError`, `TooManyRequestsError`, `ForbiddenError`, `UnauthenticatedError`, `JoinTimeoutError` | Нет |
+| **Application** | `application/exceptions.py` | Прикладные: `NotFoundError`, `RoomNotFoundError`, `AlreadyInRoomError`, `TooManyRequestsError`, `ForbiddenError`, `UnauthenticatedError`, `JoinTimeoutError`, `ServiceUnavailableError` | Нет |
 | **Core** | `core/security.py` | Технические: `TokenError`, `SigningKeysMissingError` | Нет |
 | **Presentation** | `presentation/errors.py` | Маппинг: `ERROR_TO_HTTP_STATUS`, `ERROR_TO_WS_CLOSE_CODE` + exception handlers, MRO-поиск и fallback | **Да** |
 
@@ -147,7 +147,7 @@ presentation/
 ├── errors.py            # §0.2, §0.3 — маппинг ошибок, сквозной для всех версий и транспортов
 ├── health.py            # §1.1 — GET /health, вне /api/v1
 ├── schemas/             # wire-примитивы, общие для всех версий и обоих транспортов
-├── dependencies/        # Depends(): settings, session, redis — общие для всех версий
+├── dependencies/        # Depends(): контейнер приложения (AppContainer) — общие для всех версий
 └── v1/
     ├── router.py        # монтирует оба транспорта; единственный владелец префикса /v1
     ├── schemas/         # §1, §2 — контракт v1, общий для REST и WS
@@ -545,10 +545,11 @@ Authorization: Bearer <token>
    - Linux: `/usr/local/share/ca-certificates/` + `update-ca-certificates`;
    - телефон/планшет: установить как доверенный CA (на iOS дополнительно включить full trust).
    Без этого браузер покажет предупреждение о сертификате; не полагайтесь на «Proceed» — камера должна работать на нормально доверенном HTTPS.
-4. **Запустить backend** (HTTP — это нормально, его видит только Vite на том же хосте):
+4. **Запустить backend** (HTTP — это нормально, его видит только Vite на том же хосте; приложение — фабрика, поэтому `--factory` и один воркер):
    ```bash
-   uvicorn src.app.main:app --host 0.0.0.0 --port 8000 --reload
+   uvicorn src.app.main:create_app --factory --host 0.0.0.0 --port 8000 --workers 1 --reload
    ```
+   > `--workers 1` — требование корректности, не тюнинг: реестр соединений, match store и планировщики — состояние процесса; второй воркер молча разорвёт комнаты между процессами.
 5. **Настроить Vite: HTTPS + прокси `/api` и WebSocket.**
    ```ts
    // vite.config.ts

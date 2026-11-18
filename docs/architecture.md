@@ -437,9 +437,13 @@ Redis
 
 ### Presentation
 
-> **Статус: WIP.** В текущем срезе presentation не синхронизирован с application:
-> `main.py`, HTTP-роутеры и WS-handlers — наброски. Ниже — целевая ответственность
-> слоя, а не отчёт о готовности.
+> **Статус: WIP.** Ниже — целевая ответственность слоя, а не отчёт о готовности.
+> Уже работают: фабрика приложения и lifespan (`main.py`: очередь логов, фоновые
+> проходы с ограниченным backoff, гарантированное закрытие контейнера и
+> листенера), health-роутер, сквозной маппинг ошибок и явный жизненный цикл
+> контейнера (`lifecycle`). Заглушки: HTTP-ресурсы v1 (`auth`, `rooms`,
+> `leaderboard`, `rtc`) и WS-эндпоинт; менеджер соединений и производственные
+> адаптеры не реализованы (`build_container`).
 
 Presentation отвечает:
 
@@ -602,7 +606,7 @@ HTTP 409 / WS close 4409
 3. **Presentation — единственное место маппинга.** Все HTTP status codes и WS close codes живут в `presentation/errors.py`.
 4. **RequestValidationError — не AppError.** Это ошибка валидации FastAPI/Pydantic, обрабатывается отдельно в presentation.
 5. **StarletteHTTPException — presentation.** Не domain/application.
-6. **TokenError → UnauthenticatedError.** Core поднимает `TokenError`, application переводит в `UnauthenticatedError`, presentation маппит в 401/4401.
+6. **TokenError → UnauthenticatedError.** Core поднимает `TokenError`; перевод в `UnauthenticatedError` будет делать JWT-адаптер `TokenService` (адаптера пока нет — это задокументированное обязательство, а не существующий код); presentation маппит в 401/4401.
 
 ---
 
@@ -617,7 +621,7 @@ presentation/
 ├── errors.py                 # общий маппинг domain/application → HTTP status / WS close
 ├── health.py                 # GET /health/live и /health/ready — вне версионирования (§1.1)
 ├── schemas/                  # wire-примитивы, общие для всех версий и транспортов
-├── dependencies/             # Depends(): settings, session, redis — общие для всех версий
+├── dependencies/             # Depends(): контейнер приложения (AppContainer) — общий для всех версий
 │
 └── v1/                       # ── граница версии
     ├── router.py             # единственный владелец префикса /v1; монтирует оба транспорта
