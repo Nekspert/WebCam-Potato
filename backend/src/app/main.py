@@ -40,6 +40,7 @@ from app.core.security import SigningKeysMissingError, signing_keys_present
 from app.presentation.dependencies import AppContainer
 from app.presentation.errors import register_exception_handlers
 from app.presentation.health import build_health_router
+from app.presentation.tags import OPENAPI_TAGS
 from app.presentation.v1.router import build_v1_router
 
 logger = logging.getLogger(__name__)
@@ -141,6 +142,7 @@ def create_app(
         version=project_config.project_version,
         title=project_config.project_title,
         description=project_config.project_description,
+        openapi_tags=OPENAPI_TAGS,
     )
     app.state.container = container
     app.state.start_background = start_background
