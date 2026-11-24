@@ -21,6 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from ..application.dto.realtime import CloseReason
 from ..application.exceptions import (
     AlreadyInRoomError,
     ApplicationError,
@@ -48,6 +49,8 @@ from ..domain.exceptions import (
     RoomFullError,
     UsernameTakenError,
 )
+from .protocol import ErrorCode, WsCloseCode
+from .schemas.error import ErrorBody, ErrorEnvelope
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +71,7 @@ ERROR_TO_HTTP_STATUS: dict[type[Exception], int] = {
     RoomClosedError: 409,
     InvalidRoomStateError: 409,
     NotInRoomError: 403,
+
     # Application errors
     NotFoundError: 404,
     RoomNotFoundError: 404,
@@ -82,33 +86,46 @@ ERROR_TO_HTTP_STATUS: dict[type[Exception], int] = {
 # ── WebSocket close code mapping (domain/application errors → WS) ────────────
 
 ERROR_TO_WS_CLOSE_CODE: dict[type[Exception], int] = {
-    UnauthenticatedError: 4401,
-    ForbiddenError: 4403,
-    NotInRoomError: 4403,
-    NotFoundError: 4404,
-    RoomNotFoundError: 4404,
-    JoinTimeoutError: 4408,
-    RoomFullError: 4409,
-    RoomClosedError: 4409,
-    InvalidRoomStateError: 4409,
-    UsernameTakenError: 4409,
-    AlreadyInRoomError: 4409,
-    TooManyRequestsError: 4429,
+    UnauthenticatedError: WsCloseCode.UNAUTHENTICATED,
+    ForbiddenError: WsCloseCode.FORBIDDEN,
+    NotInRoomError: WsCloseCode.FORBIDDEN,
+    NotFoundError: WsCloseCode.NOT_FOUND,
+    RoomNotFoundError: WsCloseCode.NOT_FOUND,
+    JoinTimeoutError: WsCloseCode.JOIN_TIMEOUT,
+    RoomFullError: WsCloseCode.JOIN_CONFLICT,
+    RoomClosedError: WsCloseCode.JOIN_CONFLICT,
+    InvalidRoomStateError: WsCloseCode.JOIN_CONFLICT,
+    UsernameTakenError: WsCloseCode.JOIN_CONFLICT,
+    AlreadyInRoomError: WsCloseCode.JOIN_CONFLICT,
+    TooManyRequestsError: WsCloseCode.RATE_LIMIT,
 }
 
 # ── Starlette HTTPException → machine code (everything else) ────────────────
 
-STATUS_TO_CODE: dict[int, str] = {
-    400: "VALIDATION_ERROR",
-    401: "UNAUTHENTICATED",
-    403: "FORBIDDEN",
-    404: "NOT_FOUND",
-    405: "METHOD_NOT_ALLOWED",
-    415: "UNSUPPORTED_MEDIA_TYPE",
-    422: "VALIDATION_ERROR",
-    429: "TOO_MANY_REQUESTS",
-    500: "SERVER_ERROR",
-    503: "SERVICE_UNAVAILABLE",
+STATUS_TO_CODE: dict[int, ErrorCode] = {
+    400: ErrorCode.VALIDATION_ERROR,
+    401: ErrorCode.UNAUTHENTICATED,
+    403: ErrorCode.FORBIDDEN,
+    404: ErrorCode.NOT_FOUND,
+    405: ErrorCode.METHOD_NOT_ALLOWED,
+    415: ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+    422: ErrorCode.VALIDATION_ERROR,
+    429: ErrorCode.TOO_MANY_REQUESTS,
+    500: ErrorCode.SERVER_ERROR,
+    503: ErrorCode.SERVICE_UNAVAILABLE,
+}
+
+
+WS_CLOSE_CODE_FOR_REASON: dict[CloseReason, WsCloseCode] = {
+    CloseReason.NORMAL: WsCloseCode.NORMAL,
+    CloseReason.IDLE: WsCloseCode.IDLE_TIMEOUT,
+    CloseReason.AUTH: WsCloseCode.UNAUTHENTICATED,
+    CloseReason.FORBIDDEN: WsCloseCode.FORBIDDEN,
+    CloseReason.NOT_FOUND: WsCloseCode.NOT_FOUND,
+    CloseReason.JOIN_TIMEOUT: WsCloseCode.JOIN_TIMEOUT,
+    CloseReason.JOIN_CONFLICT: WsCloseCode.JOIN_CONFLICT,
+    CloseReason.RATE_LIMIT: WsCloseCode.RATE_LIMIT,
+    CloseReason.SERVER_ERROR: WsCloseCode.SERVER_ERROR,
 }
 
 
@@ -136,21 +153,19 @@ def ws_close_code_for(exc: Exception) -> int:
     ``cursor_move``) must not be closed at all and never reach this helper.
     """
 
-    return _mro_lookup(ERROR_TO_WS_CLOSE_CODE, exc) or 4500
+    return _mro_lookup(ERROR_TO_WS_CLOSE_CODE, exc) or WsCloseCode.SERVER_ERROR
 
 
 def error_envelope(
     code: str, message: str, details: dict[str, Any] | None = None
-) -> dict[str, Any]:
-    # Pydantic ``ctx`` can contain exception/URL objects; JSONResponse alone
-    # would fail on them (§0.2 rule 6).
-    return {
-        "error": {
-            "code": code,
-            "message": message,
-            "details": jsonable_encoder(details or {}),
-        }
-    }
+) -> ErrorEnvelope:
+    return ErrorEnvelope(
+        error=ErrorBody(
+            code=code,
+            message=message,
+            details=jsonable_encoder(details or {}),
+        )
+    )
 
 
 def _json_error(
@@ -162,7 +177,7 @@ def _json_error(
 ) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
-        content=error_envelope(code, message, details),
+        content=error_envelope(code, message, details).model_dump(),
         headers=headers,
     )
 
@@ -173,7 +188,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         status = http_status_for(exc)
         if status is None:
             logger.error("Unmapped domain error", exc_info=exc)
-            return _json_error(500, "SERVER_ERROR", "Internal server error")
+            return _json_error(500, ErrorCode.SERVER_ERROR, "Internal server error")
         return _json_error(status, exc.code, exc.message, exc.details)
 
     @app.exception_handler(ApplicationError)
@@ -181,7 +196,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         status = http_status_for(exc)
         if status is None:
             logger.error("Unmapped application error", exc_info=exc)
-            return _json_error(500, "SERVER_ERROR", "Internal server error")
+            return _json_error(500, ErrorCode.SERVER_ERROR, "Internal server error")
 
         headers: dict[str, str] = {}
         if isinstance(exc, TooManyRequestsError):
@@ -196,7 +211,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     ) -> JSONResponse:
         return _json_error(
             422,
-            "VALIDATION_ERROR",
+            ErrorCode.VALIDATION_ERROR,
             "Request validation failed",
             {"errors": exc.errors()},
         )
@@ -207,14 +222,18 @@ def register_exception_handlers(app: FastAPI) -> None:
         # domain code here would hide a server defect (§0.2 rule 3).
         if exc.status_code == 409:
             logger.error("HTTP 409 without a domain error: %s", exc.detail)
-            return _json_error(500, "SERVER_ERROR", "Internal server error")
+            return _json_error(500, ErrorCode.SERVER_ERROR, "Internal server error")
 
         code = STATUS_TO_CODE.get(exc.status_code)
         if code is None:
-            code = "SERVER_ERROR" if exc.status_code >= 500 else "VALIDATION_ERROR"
+            code = (
+                ErrorCode.SERVER_ERROR
+                if exc.status_code >= 500
+                else ErrorCode.VALIDATION_ERROR
+            )
         return _json_error(exc.status_code, code, str(exc.detail), headers=exc.headers)
 
     @app.exception_handler(Exception)
     async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
         logger.exception("Unhandled error on %s %s", request.method, request.url.path)
-        return _json_error(500, "SERVER_ERROR", "Internal server error")
+        return _json_error(500, ErrorCode.SERVER_ERROR, "Internal server error")
