@@ -56,9 +56,7 @@ def test_stop_is_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_stop_without_start_is_a_noop(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        logging_module, "_queue_listener", lambda: _FakeListener()
-    )
+    monkeypatch.setattr(logging_module, "_queue_listener", lambda: _FakeListener())
 
     # Must not raise: shutdown paths that never started logging exist.
     logging_module.stop_queue_listener()

@@ -58,7 +58,11 @@ async def periodic(
             consecutive_failures += 1
             now = loop.time()
             backoff = min(
-                interval * (2 ** min(consecutive_failures - 1, get_logging_config()._backoff_cap)),
+                interval
+                * (
+                    2
+                    ** min(consecutive_failures - 1, get_logging_config()._backoff_cap)
+                ),
                 max_backoff,
             )
             next_at = now + backoff

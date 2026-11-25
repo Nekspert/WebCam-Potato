@@ -71,7 +71,6 @@ ERROR_TO_HTTP_STATUS: dict[type[Exception], int] = {
     RoomClosedError: 409,
     InvalidRoomStateError: 409,
     NotInRoomError: 403,
-
     # Application errors
     NotFoundError: 404,
     RoomNotFoundError: 404,
