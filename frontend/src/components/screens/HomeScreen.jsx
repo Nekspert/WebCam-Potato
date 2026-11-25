@@ -1,4 +1,5 @@
 import { Button, Eyebrow } from '../common.jsx';
+import { CameraPreview } from '../PlayerMedia.jsx';
 import { initials } from '../utils/player.js';
 
 export function HomeScreen({ username, cameraStream, onCamera, onPlay, onLeaderboard }) {

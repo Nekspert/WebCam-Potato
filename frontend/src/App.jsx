@@ -20,6 +20,8 @@ export default function App() {
   const [ready, setReadyUi] = useState(false);
   const [geometry, setGeometry] = useState(null);
   const [gameState, setGameState] = useState(null);
+  const [goalFlash, setGoalFlash] = useState(null);
+  const goalFlashSequence = useRef(0);
   const [result, setResult] = useState(null);
   const [cameraStream, setCameraStream] = useState(null);
   const [remoteStreams, setRemoteStreams] = useState({});
@@ -108,6 +110,7 @@ export default function App() {
       case 'game_started':
         setGeometry(data.geometry);
         setGameState(null);
+        setGoalFlash(null);
         setScreen('game');
         break;
       case 'game_state':
@@ -115,6 +118,7 @@ export default function App() {
         break;
       case 'goal_scored':
         setGameState(current => current ? { ...current, score: data.score } : current);
+        setGoalFlash({ playerId: data.conceded_by, sequence: ++goalFlashSequence.current });
         break;
       case 'match_finished':
         setResult(data);
@@ -248,7 +252,7 @@ export default function App() {
       {screen === 'home' && <HomeScreen username={profile?.username} cameraStream={cameraStream} onCamera={toggleCamera} onPlay={() => setScreen('rooms')} onLeaderboard={loadLeaderboard} />}
       {screen === 'rooms' && <RoomScreen roomCode={roomCode} setRoomCode={setRoomCode} cameraStream={cameraStream} onCamera={toggleCamera} onCreate={createRoom} onJoin={joinRoom} onBack={() => setScreen('home')} busy={busy} />}
       {screen === 'lobby' && <LobbyScreen room={room} players={players} self={self} host={host} ready={ready} mock={api.isMock} onReady={handleReady} onLeave={leaveRoom} onAddOpponent={() => api.addDemoOpponent?.(room?.room_code, connection)} onReadyOpponent={() => api.readyDemoOpponent?.(room?.room_code, connection)} />}
-      {screen === 'game' && <GameScreen room={room} geometry={geometry} players={players} self={self} gameState={gameState} cameraStream={cameraStream} remoteStreams={remoteStreams} connection={connection} onCamera={toggleCamera} onLeave={leaveRoom} onFinishDemo={() => api.finishDemo?.(connection)} mock={api.isMock} />}
+      {screen === 'game' && <GameScreen room={room} geometry={geometry} players={players} self={self} gameState={gameState} goalFlash={goalFlash} cameraStream={cameraStream} remoteStreams={remoteStreams} connection={connection} onCamera={toggleCamera} onLeave={leaveRoom} onFinishDemo={() => api.finishDemo?.(connection)} mock={api.isMock} />}
       {screen === 'result' && <ResultScreen result={result} self={self} players={players} onAgain={leaveRoom} />}
       {screen === 'leaderboard' && <LeaderboardScreen rows={leaderboard} onBack={() => setScreen('home')} />}
     </div>
