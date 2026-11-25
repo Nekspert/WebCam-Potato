@@ -1,28 +1,22 @@
-# Прототип «Горячая картошка»
+# WebCam Potato frontend
 
-Запускаемый интерактивный макет для лабораторной работы. Экраны связаны переходами и демонстрационными данными; игровая логика и подключение к backend не реализованы.
+React + Vite + Tailwind CSS frontend. The real service adapter follows `docs/api-contract.md`; an isolated workspace package at `packages/mock-backend` supplies contract-shaped demo data and a local-only match simulator.
 
-## Запуск
-
-Требуется Node.js и npm.
+## Run the demo
 
 ```sh
 npm install
 npm run dev
 ```
 
-Откройте адрес, который покажет Vite (обычно `http://localhost:5173`).
+The local example uses `VITE_USE_MOCKS=true`. Use “Добавить демо-соперника” in the lobby to walk through a full match without a backend.
 
-## Сценарий демонстрации
+## Connect to the backend
 
-1. Введите ник.
-2. В главном меню нажмите «Играть».
-3. Создайте комнату. В лобби можно показать второго игрока кнопкой «Показать соперника в прототипе».
-4. Нажмите «Я готов», затем «Начать матч».
-5. На игровом экране нажмите «Завершить демо», чтобы увидеть результат.
+Set `VITE_USE_MOCKS=false`. By default, HTTP and WebSocket requests go to the same origin and Vite proxies `/api` and WebSocket upgrades to `http://localhost:8000`. To call a separate API directly, set `VITE_API_BASE` and `VITE_WS_BASE` as in `.env.local.example`.
 
-Также на экране создания комнаты можно ввести код, чтобы показать сценарий входа по приглашению.
+The browser client implements guest auth, profile, room create/read/delete, leaderboard, RTC configuration, `/api/v1/ws/{room_code}?token=...`, the JSON `{type, data}` envelope, `join_room` as the first WebSocket frame, `ready`, `unready`, `cursor_move`, `ping`, WebRTC signaling, and `leave_room`.
 
-На игровом поле игрок может зажать свой круг мышью и перетаскивать его в пределах своей половины арены. Круг отбивает картошку, а попадание картошки в крайние ворота добавляет промах игроку на этой стороне. После гола картошка возвращается в центр.
+On the game screen the local player marker follows the pointer and is constrained to the sector received in `game_started.geometry`. The frontend sends normalized cursor coordinates; it does not simulate or decide the potato physics, score, goals, or match result when the real backend is selected. Game state snapshots are interpolated for display.
 
-Веб-камера включается кнопкой на игровом экране. Браузер попросит разрешение; видео заменит букву в круге игрока. Для доступа к камере откройте прототип через `localhost` или HTTPS. Кнопка выключения останавливает видеопоток.
+The webcam permission is requested before entering a room so the client can send the correct `avatar_mode`. WebRTC media uses the server's `GET /api/v1/rtc/config` response and is signaled through the room WebSocket. Camera access requires `localhost` or HTTPS.

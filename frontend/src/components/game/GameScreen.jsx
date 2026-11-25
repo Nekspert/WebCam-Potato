@@ -1,0 +1,88 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Eyebrow } from '../common.jsx';
+import { CameraPreview, PlayerAvatar } from '../PlayerMedia.jsx';
+import { initials } from '../utils/player.js';
+import { constrainCursor, palette, sectorPath } from './geometry.js';
+import { useInterpolatedSnapshot } from './useInterpolatedSnapshot.js';
+
+export function GameScreen({ room, geometry, players, self, gameState, cameraStream, remoteStreams, connection, onCamera, onLeave, onFinishDemo, mock }) {
+  const arenaRef = useRef(null);
+  const lastSent = useRef(0);
+  const cursorPositionRef = useRef(null);
+  const desiredCursorRef = useRef(null);
+  const [localCursor, setLocalCursor] = useState(null);
+  const smooth = useInterpolatedSnapshot(gameState);
+  const sectors = geometry?.sectors || [];
+  const arena = geometry?.arena || { center: { x: .5, y: .5 }, radius: .5 };
+  const ownSector = sectors.find(s => s.player_id === self?.player_id) || sectors[0];
+  const initialCursor = useMemo(() => {
+    if (!ownSector) return arena.center;
+    const angle = (ownSector.start_angle_deg + ownSector.end_angle_deg) / 2 * Math.PI / 180;
+    const reach = arena.radius * .55;
+    return { x: arena.center.x + reach * Math.cos(angle), y: arena.center.y + reach * Math.sin(angle) };
+  }, [ownSector, arena]);
+
+  useEffect(() => {
+    cursorPositionRef.current = initialCursor;
+    desiredCursorRef.current = initialCursor;
+    setLocalCursor(initialCursor);
+  }, [initialCursor]);
+
+  useEffect(() => {
+    if (!ownSector || !arenaRef.current) return;
+    const onMove = event => {
+      const rect = arenaRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const desired = { x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height };
+      desiredCursorRef.current = constrainCursor(desired, ownSector, arena, geometry?.cursor_radius || .055);
+    };
+    window.addEventListener('pointermove', onMove);
+    let frame;
+    let previousFrame = performance.now();
+    const animateCursor = now => {
+      const dt = Math.min(.05, Math.max(0, (now - previousFrame) / 1000));
+      previousFrame = now;
+      const current = cursorPositionRef.current;
+      const target = desiredCursorRef.current;
+      if (current && target) {
+        const dx = target.x - current.x, dy = target.y - current.y;
+        const distance = Math.hypot(dx, dy);
+        const maxStep = 2.5 * dt; // Stay below the server's 3 units/s anti-teleport limit.
+        if (distance > .0001 && dt > 0) {
+          const ratio = distance > maxStep ? maxStep / distance : 1;
+          const next = { x: current.x + dx * ratio, y: current.y + dy * ratio };
+          cursorPositionRef.current = next;
+          setLocalCursor(next);
+          if (now - lastSent.current >= 18) { // Keep under the contract's 60 samples/s client target.
+            connection?.send('cursor_move', next);
+            lastSent.current = now;
+          }
+        }
+      }
+      frame = requestAnimationFrame(animateCursor);
+    };
+    frame = requestAnimationFrame(animateCursor);
+    return () => { window.removeEventListener('pointermove', onMove); cancelAnimationFrame(frame); };
+  }, [arena, connection, geometry?.cursor_radius, ownSector]);
+
+  const score = smooth?.score || gameState?.score || {};
+  const myScore = score[self?.player_id] ?? 0;
+  const enemy = players.find(p => p.player_id !== self?.player_id);
+  const enemyScore = score[enemy?.player_id] ?? 0;
+  const timeLeft = Math.ceil(smooth?.remaining_sec ?? 90);
+  const displayPlayers = (smooth?.players || gameState?.players || players).map(player => {
+    const sector = sectors.find(item => item.player_id === player.player_id);
+    const angle = sector ? (sector.start_angle_deg + sector.end_angle_deg) / 2 * Math.PI / 180 : 0;
+    const fallback = sector ? { x: arena.center.x + arena.radius * .55 * Math.cos(angle), y: arena.center.y + arena.radius * .55 * Math.sin(angle) } : arena.center;
+    const lobbyPlayer = players.find(item => item.player_id === player.player_id);
+    return { ...lobbyPlayer, ...player, ...(player.x == null ? fallback : {}), ...(player.player_id === self?.player_id && localCursor ? localCursor : {}) };
+  });
+
+  return <main className="mx-auto w-[min(1000px,92vw)] py-8"><div className="flex items-center justify-between"><div><Eyebrow>МАТЧ · КОМНАТА {room?.room_code || ''}</Eyebrow><h1 className="text-2xl font-extrabold md:text-3xl">Горячая картошка</h1></div><div className="text-right"><small className="font-mono text-[9px] tracking-widest text-white/45">ОСТАЛОСЬ</small><b className="mt-1 block font-mono text-xl">{String(Math.floor(timeLeft / 60)).padStart(2, '0')}:{String(timeLeft % 60).padStart(2, '0')}</b></div></div><div className="mx-auto my-6 flex w-full max-w-[660px] items-center justify-between"><div className="flex items-center gap-2 text-xs"><PlayerAvatar player={self} stream={cameraStream}/>{self?.username}</div><div className="grid grid-cols-[30px_15px_30px] text-center font-mono"><b className="text-xl">{myScore}</b><i className="not-italic text-white/40">:</i><b className="text-xl">{enemyScore}</b><small className="col-span-3 text-[9px] tracking-widest text-white/45">ПРОМАХИ</small></div><div className="flex items-center gap-2 text-xs">{enemy?.username || 'Соперник'}<PlayerAvatar player={enemy} stream={remoteStreams[enemy?.player_id]}/></div></div><section className="grid place-items-center"><div ref={arenaRef} className="arena">{sectors.map((sector, index) => <svg key={sector.player_id} className="sector-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path d={sectorPath(sector)} fill={palette[index % palette.length]} /></svg>)}<div className="absolute inset-0 rounded-full border border-[#f4d8ff] pointer-events-none" />{sectors.map((sector, index) => <div key={`basket-${sector.player_id}`} className="basket-mark" style={{ left: `${sector.basket.center.x * 100}%`, top: `${sector.basket.center.y * 100}%`, width: `${sector.basket.radius * 200}%`, borderColor: palette[index % palette.length] }} />)}{displayPlayers.map(player => { const sectorIndex = Math.max(0, sectors.findIndex(s => s.player_id === player.player_id)); const stream = player.player_id === self?.player_id ? cameraStream : remoteStreams[player.player_id]; return <CursorToken key={player.player_id} player={player} stream={stream} style={{ left: `${player.x * 100}%`, top: `${player.y * 100}%`, borderColor: '#4a2859', background: palette[sectorIndex % palette.length] }} />; })}{smooth?.potato && <div className="potato" style={{ left: `${smooth.potato.x * 100}%`, top: `${smooth.potato.y * 100}%` }}>🥔</div>}<div className="game-hint">КРУГ СЛЕДУЕТ ЗА КУРСОРОМ В ТВОЁМ СЕКТОРЕ</div></div></section><div className="mx-auto mt-4 flex max-w-[660px] flex-wrap items-center justify-between gap-3 text-[11px] text-white/50"><div className="flex items-center gap-3"><span><i className="mr-2 inline-block size-1.5 rounded-full bg-[#c4f76b]"/>Матч идёт</span><button onClick={onCamera} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/75 hover:border-[#f0a5ff]">{cameraStream ? 'Выключить веб-камеру' : 'Включить веб-камеру'}</button>{cameraStream && <CameraPreview stream={cameraStream}/>}</div>{mock ? <button onClick={onFinishDemo} className="text-[#f0a5ff] hover:text-white">Завершить демо →</button> : <button onClick={onLeave} className="hover:text-[#f0a5ff]">Покинуть матч →</button>}</div></main>;
+}
+
+function CursorToken({ player, stream, style }) {
+  const videoRef = useRef(null);
+  useEffect(() => { if (videoRef.current && stream) { videoRef.current.srcObject = stream; videoRef.current.play().catch(() => {}); } }, [stream]);
+  return <div className="player-cursor" style={style}>{stream ? <video ref={videoRef} autoPlay muted playsInline/> : <span>{initials(player.username)}</span>}</div>;
+}
