@@ -1,7 +1,9 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class HealthResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     status: str
     version: str
 
