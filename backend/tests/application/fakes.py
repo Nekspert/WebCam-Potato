@@ -7,10 +7,12 @@ from app.application.dto.read_models import (
     LeaderboardEntry,
     LeaderboardPage,
     PlayerRecord,
+    TokenClaims,
 )
 from app.application.dto.read_models.room_player_record import RoomPlayerRecord
 from app.application.dto.read_models.room_record import RoomRecord
 from app.application.dto.realtime import CloseReason, RealtimeEvent, RoomCloseReason
+from app.application.exceptions import UnauthenticatedError
 from app.application.ports import ConnectionRef, RateLimitResult
 from app.domain.entities import Match, Player, Room
 from app.domain.value_objects import PlayerId, RoomCode, Username
@@ -157,15 +159,28 @@ class FakeGraceScheduler:
 
 
 class FakeTokenService:
+    """Working stand-in for the JWT adapter: issue stores, decode resolves.
+
+    ``decode`` raises the application-level error directly — the same
+    translation the real adapter will perform (architecture §4.1 rule 6),
+    so presentation call sites never see ``TokenError``.
+    """
+
     def __init__(self) -> None:
         self.issued: list[tuple[PlayerId, Username]] = []
+        self._tokens: dict[str, TokenClaims] = {}
 
     def issue(self, *, player_id: PlayerId, username: Username) -> str:
         self.issued.append((player_id, username))
-        return f"token:{player_id}"
+        token = f"token:{player_id.value}"
+        self._tokens[token] = TokenClaims(player_id=player_id, username=username)
+        return token
 
-    def decode(self, token: str) -> object:
-        raise NotImplementedError
+    def decode(self, token: str) -> TokenClaims:
+        claims = self._tokens.get(token)
+        if claims is None:
+            raise UnauthenticatedError(message="Unknown or expired token")
+        return claims
 
 
 class FakeRoomRepository:
@@ -173,6 +188,9 @@ class FakeRoomRepository:
 
     def __init__(self) -> None:
         self.active_room: RoomRecord | None = None
+        #: Per-player slots for rooms created in this fake. Application tests
+        #: that only need one active room keep using ``seed_active``/fallback.
+        self.active_by_player: dict[str, RoomRecord] = {}
         self.active_lookups: list[PlayerId] = []
         self.room_records: dict[str, RoomRecord] = {}
         self.room_aggregates: dict[str, Room] = {}
@@ -182,6 +200,7 @@ class FakeRoomRepository:
         self.finished_marks: list[RoomCode] = []
         self.created: list[Room] = []
         self.create_errors: list[Exception] = []
+        self.save_error: Exception | None = None
         self.active_room_on_create_error: RoomRecord | None = None
         self.saved_rooms: list[Room] = []
 
@@ -204,6 +223,8 @@ class FakeRoomRepository:
 
     async def find_active_by_player(self, player_id: PlayerId) -> RoomRecord | None:
         self.active_lookups.append(player_id)
+        if self.active_by_player:
+            return self.active_by_player.get(player_id.value)
         return self.active_room
 
     def record_of(self, room: Room) -> RoomRecord:
@@ -238,10 +259,14 @@ class FakeRoomRepository:
         self.room_records[room.code.value] = room_record
         self.room_aggregates[room.code.value] = room
         self.active_room = room_record
+        self.active_by_player[room.host_player_id.value] = room_record
 
         return room_record
 
     async def save(self, room: Room) -> RoomRecord:
+        if self.save_error is not None:
+            raise self.save_error
+
         self.saved_rooms.append(room)
 
         room_record = self.record_of(room)
@@ -363,6 +388,7 @@ class ClosedSocket:
     code: RoomCode
     player_id: PlayerId
     reason: CloseReason
+    connection: object
 
 
 class FakeRealtimeGateway:
@@ -374,10 +400,20 @@ class FakeRealtimeGateway:
         self.broadcast_error: Exception | None = None
 
     async def close(
-        self, room_code: RoomCode, player_id: PlayerId, *, reason: CloseReason
+        self,
+        room_code: RoomCode,
+        player_id: PlayerId,
+        *,
+        reason: CloseReason,
+        connection: object | None = None,
     ) -> None:
         self.closed_sockets.append(
-            ClosedSocket(code=room_code, player_id=player_id, reason=reason)
+            ClosedSocket(
+                code=room_code,
+                player_id=player_id,
+                reason=reason,
+                connection=connection,
+            )
         )
 
     async def close_room(self, room_code: RoomCode, *, reason: RoomCloseReason) -> None:
@@ -399,6 +435,10 @@ class FakeConnectionRegistry:
 
     def __init__(self) -> None:
         self.entries: dict[tuple[str, str], tuple[object, datetime]] = {}
+        #: Every successful registration, including slots later removed; tests
+        #: use it to prove a frame was processed after waiting for a later
+        #: frame's response (frames are handled in order).
+        self.added: list[tuple[RoomCode, PlayerId, object, datetime]] = []
 
     def add(
         self,
@@ -410,8 +450,16 @@ class FakeConnectionRegistry:
     ) -> object | None:
         key = (room_code.value, player_id.value)
         slot = self.entries.get(key)
+        # Same connection: a re-registration/heartbeat, not a second window.
+        # Returning it as "superseded" would make presentation close itself.
+        if slot is not None and slot[0] == connection:
+            self.entries[key] = (connection, now)
+            self.added.append((room_code, player_id, connection, now))
+            return None
+
         handle = slot[0] if slot is not None else None
         self.entries[key] = (connection, now)
+        self.added.append((room_code, player_id, connection, now))
         return handle
 
     def remove(

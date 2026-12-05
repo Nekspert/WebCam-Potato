@@ -461,6 +461,7 @@ def join_room(
     rate_limiter: FakeRateLimiter,
     realtime_gateway: FakeRealtimeGateway,
     match_rules: GameRulesConfig,
+    connection_registry: FakeConnectionRegistry,
 ) -> JoinRoomUseCase:
     return JoinRoomUseCase(
         _rooms=room_repository,
@@ -469,6 +470,7 @@ def join_room(
         _limiter=rate_limiter,
         _realtime_gateway=realtime_gateway,
         _rules=match_rules,
+        _connections=connection_registry,
     )
 
 

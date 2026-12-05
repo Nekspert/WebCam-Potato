@@ -15,7 +15,7 @@ from app.application.exceptions import (
 from app.application.use_cases import JoinRoomUseCase
 from app.core.config import GameRulesConfig
 from app.domain.entities import Player, Room
-from app.domain.enums import AvatarMode
+from app.domain.enums import AvatarMode, RoomState
 from app.domain.exceptions import (
     InvalidAvatarModeError,
     InvalidPlayerIdError,
@@ -28,6 +28,7 @@ from app.domain.exceptions import (
 from app.domain.value_objects import PlayerId, Username
 from tests.application.fakes import (
     FakeClock,
+    FakeConnectionRegistry,
     FakePlayerRepository,
     FakeRateLimiter,
     FakeRealtimeGateway,
@@ -64,12 +65,17 @@ def _started_room() -> Room:
 
 
 def _command(
-    room: Room, player_id: str, *, avatar_mode: str = "avatar"
+    room: Room,
+    player_id: str,
+    *,
+    avatar_mode: str = "avatar",
+    connection: object = object(),
 ) -> JoinRoomCommand:
     return JoinRoomCommand(
         room_code=room.code.value,
         player_id=player_id,
         avatar_mode=avatar_mode,
+        connection=connection,
     )
 
 
@@ -371,6 +377,7 @@ async def test_unknown_room_is_not_found(
                 room_code="A7K2",
                 player_id=bob.player_id.value,
                 avatar_mode="avatar",
+                connection=object(),
             )
         )
 
@@ -460,6 +467,7 @@ async def test_invalid_command_primitives_are_rejected_before_io(
                 room_code="!!!!",
                 player_id=PlayerId.generate().value,
                 avatar_mode="avatar",
+                connection=object(),
             )
         )
 
@@ -469,6 +477,7 @@ async def test_invalid_command_primitives_are_rejected_before_io(
                 room_code=room.code.value,
                 player_id="not-a-uuid",
                 avatar_mode="avatar",
+                connection=object(),
             )
         )
 
@@ -478,9 +487,127 @@ async def test_invalid_command_primitives_are_rejected_before_io(
                 room_code=room.code.value,
                 player_id=PlayerId.generate().value,
                 avatar_mode="vr",
+                connection=object(),
             )
         )
 
     assert raised.value.code == "VALIDATION_ERROR"
     assert rate_limiter.calls == []
     assert room_repository.for_update_lookups == []
+
+
+@pytest.mark.asyncio
+async def test_empty_conn_registry_after_invalid_room_state(
+    join_room: JoinRoomUseCase,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    player_repository: FakePlayerRepository,
+    make_player_record: Callable[..., PlayerRecord],
+) -> None:
+    room = _room()
+    room.state = RoomState.FINISHED
+    room_repository.seed_aggregate(room)
+    bob = _seed_joiner(player_repository, make_player_record)
+
+    with pytest.raises(RoomClosedError):
+        await join_room.execute(_command(room, bob.player_id.value))
+
+    room.state = RoomState.RUNNING
+    with pytest.raises(InvalidRoomStateError):
+        await join_room.execute(_command(room, bob.player_id.value))
+
+    other = _room()
+    room_repository.seed_active(_record(other))
+    bob = _seed_joiner(player_repository, make_player_record)
+    room.state = RoomState.WAITING
+
+    with pytest.raises(AlreadyInRoomError):
+        await join_room.execute(_command(room, bob.player_id.value))
+
+    assert len(connection_registry.entries) == 0
+
+
+@pytest.mark.asyncio
+async def test_same_connection_rejoin_is_not_superseded(
+    join_room: JoinRoomUseCase,
+    player_repository: FakePlayerRepository,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    make_player_record: Callable[..., PlayerRecord],
+) -> None:
+    """KC-J2: repeating ``join_room`` on the same socket is idempotent.
+
+    The registry must not report the live handle as superseded: presentation
+    would close the socket that is currently serving the player.
+    """
+
+    room = _room()
+    room_repository.seed_aggregate(room)
+    bob = _seed_joiner(player_repository, make_player_record)
+    connection = object()
+
+    await join_room.execute(_command(room, bob.player_id.value, connection=connection))
+    superseded = await join_room.execute(
+        _command(room, bob.player_id.value, connection=connection)
+    )
+
+    assert superseded is None
+    assert len(connection_registry.entries) == 1
+    assert (
+        connection_registry.entries[(room.code.value, bob.player_id.value)][0]
+        is connection
+    )
+
+
+@pytest.mark.asyncio
+async def test_second_window_supersedes_the_first_socket(
+    join_room: JoinRoomUseCase,
+    room_repository: FakeRoomRepository,
+    player_repository: FakePlayerRepository,
+    connection_registry: FakeConnectionRegistry,
+    make_player_record: Callable[..., PlayerRecord],
+) -> None:
+    """KC-J2 + KC-D3: the same member opens a SECOND WebSocket — a new
+    browser tab while the first is still open.
+
+    A "second window" means a second connection from the same player. The registry slot
+    is associated with a (room, player) pair, not a socket: the second tab displaces
+    the first, and the use case returns the handle of the FIRST tab as ``superseded``,
+    so that the presentation layer can close it with a ``1000`` status code—otherwise,
+    it would remain active "for no one": the slot no longer belongs to it, yet the
+    socket remains open.
+    """
+    room = _room()
+    room_repository.seed_aggregate(room)
+    bob = _seed_joiner(player_repository, make_player_record)
+    first = object()
+
+    await join_room.execute(_command(room, bob.player_id.value, connection=first))
+
+    second = object()
+    superseded = await join_room.execute(
+        _command(room, bob.player_id.value, connection=second)
+    )
+
+    assert superseded is first
+    slot = connection_registry.entries[(room.code.value, bob.player_id.value)]
+    assert slot[0] is second
+
+
+@pytest.mark.asyncio
+async def test_removed_conn_registry_after_room_error(
+    join_room: JoinRoomUseCase,
+    player_repository: FakePlayerRepository,
+    room_repository: FakeRoomRepository,
+    connection_registry: FakeConnectionRegistry,
+    make_player_record: Callable[..., PlayerRecord],
+) -> None:
+    room = _room()
+    room_repository.seed_aggregate(room)
+    room_repository.save_error = InvalidRoomStateError()
+    bob = _seed_joiner(player_repository, make_player_record)
+
+    with pytest.raises(InvalidRoomStateError):
+        await join_room.execute(_command(room, bob.player_id.value))
+
+    assert len(connection_registry.entries) == 0

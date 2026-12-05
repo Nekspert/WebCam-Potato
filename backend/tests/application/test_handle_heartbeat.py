@@ -86,7 +86,12 @@ async def test_silent_waiting_member_is_closed_idle_and_removed(
     await handle_heartbeat.execute()
 
     assert realtime_gateway.closed_sockets == [
-        ClosedSocket(code=room.code, player_id=alice.id, reason=CloseReason.IDLE)
+        ClosedSocket(
+            code=room.code,
+            player_id=alice.id,
+            reason=CloseReason.IDLE,
+            connection=_socket(room, alice.id),
+        )
     ]
     assert [ref.player_id for ref in connection_registry.list_room(room.code)] == [
         bob.id
@@ -174,7 +179,12 @@ async def test_silent_running_player_gets_timeout_disconnect_and_grace(
     await handle_heartbeat.execute()
 
     assert realtime_gateway.closed_sockets == [
-        ClosedSocket(code=room.code, player_id=alice.id, reason=CloseReason.IDLE)
+        ClosedSocket(
+            code=room.code,
+            player_id=alice.id,
+            reason=CloseReason.IDLE,
+            connection=_socket(room, alice.id),
+        )
     ]
     assert len(realtime_gateway.broadcasts) == 1
     _code, event = realtime_gateway.broadcasts[0]
@@ -255,7 +265,9 @@ async def test_idle_socket_of_a_vanished_room_is_still_closed(
     await handle_heartbeat.execute()
 
     assert realtime_gateway.closed_sockets == [
-        ClosedSocket(code=code, player_id=player_id, reason=CloseReason.IDLE)
+        ClosedSocket(
+            code=code, player_id=player_id, reason=CloseReason.IDLE, connection="socket"
+        )
     ]
     assert connection_registry.list_room(code) == []
     assert realtime_gateway.broadcasts == []
