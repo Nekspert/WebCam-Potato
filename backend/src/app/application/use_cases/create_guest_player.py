@@ -22,18 +22,18 @@ class CreateGuestPlayerUseCase:
         username = Username(command.username)
 
         window_sec = 60
-        allowed = await self._limiter.check(
+        decision = await self._limiter.consume(
             f"guest:{command.client_ip}",
             limit=self._rules.guest_auth_per_minute,
             window_sec=window_sec,
         )
-        if not allowed:
+        if not decision.allowed:
             raise TooManyRequestsError(
                 message="Too many guest login attempts",
                 details={
                     "limit": self._rules.guest_auth_per_minute,
                     "window_sec": window_sec,
-                    "retry_after_sec": window_sec,
+                    "retry_after_sec": decision.retry_after_sec,
                 },
             )
 

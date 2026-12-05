@@ -44,18 +44,18 @@ class CreateRoomUseCase:
             raise UnauthenticatedError(message="Unknown player identity")
 
         window_sec = 60
-        allowed = await self._limiter.check(
+        decision = await self._limiter.consume(
             f"rooms:{player_id.value}",
             limit=self._rules.rooms_per_minute,
             window_sec=window_sec,
         )
-        if not allowed:
+        if not decision.allowed:
             raise TooManyRequestsError(
                 message="Too many rooms created",
                 details={
                     "limit": self._rules.rooms_per_minute,
                     "window_sec": window_sec,
-                    "retry_after_sec": window_sec,
+                    "retry_after_sec": decision.retry_after_sec,
                 },
             )
 

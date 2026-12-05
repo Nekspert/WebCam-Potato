@@ -20,18 +20,18 @@ class GetRoomUseCase:
 
     async def execute(self, query: GetRoomQuery) -> RoomDetailsResult:
         window_sec = 60
-        allowed = await self._limiter.check(
+        decision = await self._limiter.consume(
             f"room_lookup:{query.client_ip}",
             limit=self._rules.room_lookup_per_minute,
             window_sec=window_sec,
         )
-        if not allowed:
+        if not decision.allowed:
             raise TooManyRequestsError(
                 message="Too many room lookups",
                 details={
                     "limit": self._rules.room_lookup_per_minute,
                     "window_sec": window_sec,
-                    "retry_after_sec": window_sec,
+                    "retry_after_sec": decision.retry_after_sec,
                 },
             )
 
