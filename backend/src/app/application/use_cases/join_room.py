@@ -10,6 +10,7 @@ from app.application.exceptions import (
 )
 from app.application.ports import (
     Clock,
+    ConnectionRegistry,
     PlayerRepository,
     RateLimiter,
     RealtimeGateway,
@@ -53,8 +54,9 @@ class JoinRoomUseCase:
     _limiter: RateLimiter
     _realtime_gateway: RealtimeGateway
     _rules: GameRulesConfig
+    _connections: ConnectionRegistry
 
-    async def execute(self, command: JoinRoomCommand) -> None:
+    async def execute(self, command: JoinRoomCommand) -> object | None:
         code = RoomCode(command.room_code)
         player_id = PlayerId(command.player_id)
         avatar_mode = self._parse_avatar_mode(command.avatar_mode)
@@ -93,10 +95,14 @@ class JoinRoomUseCase:
 
         member_ready = room.member_ready(player_id)
         if member_ready is not None and room.is_waiting:
+            superseded = self._connections.add(
+                code, player_id, command.connection, now=self._clock.now()
+            )
+
             # KC-J2: duplicate join_room is idempotent — current state only,
             # no save, no repeated player_joined, no USERNAME_TAKEN noise.
             await self._send_room_joined(room, player_id)
-            return
+            return superseded
 
         if room.is_finished:
             raise RoomClosedError(
@@ -123,9 +129,19 @@ class JoinRoomUseCase:
         )
         member = room.members[-1]  # the member appended by the aggregate
 
-        await self._rooms.save(room)
+        superseded = self._connections.add(
+            code, player_id, command.connection, now=self._clock.now()
+        )
+
+        try:
+            await self._rooms.save(room)
+        except Exception:
+            self._connections.remove(code, player_id, connection=command.connection)
+            raise
+
         await self._send_room_joined(room, player_id)
         await self._realtime_gateway.broadcast(code, mappings.player_joined(member))
+        return superseded
 
     @staticmethod
     def _parse_avatar_mode(raw: str) -> AvatarMode:

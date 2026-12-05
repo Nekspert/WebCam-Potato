@@ -44,7 +44,10 @@ class HandleHeartbeatUseCase:
         )
         for ref in idle:
             await self._gateway.close(
-                ref.room_code, ref.player_id, reason=CloseReason.IDLE
+                ref.room_code,
+                ref.player_id,
+                reason=CloseReason.IDLE,
+                connection=ref.handle,
             )
             await self._disconnect.execute(
                 HandleDisconnectCommand(

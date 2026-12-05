@@ -23,7 +23,12 @@ class RealtimeGateway(Protocol):
     async def broadcast(self, room_code: RoomCode, event: RealtimeEvent) -> None: ...
 
     async def close(
-        self, room_code: RoomCode, player_id: PlayerId, *, reason: CloseReason
+        self,
+        room_code: RoomCode,
+        player_id: PlayerId,
+        *,
+        reason: CloseReason,
+        connection: object,
     ) -> None: ...
 
     async def close_room(

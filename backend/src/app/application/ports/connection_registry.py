@@ -18,10 +18,12 @@ class ConnectionRegistry(Protocol):
     """Port: live connections with their ``last_seen``.
 
     One slot per ``(room_code, player_id)``: ``add`` evicts and returns the
-    previous handle, so presentation can close the superseded socket. The
-    ``connection`` argument and the handle return values are opaque adapter
-    values (the doc's ``ConnectionHandle``) — application never dereferences
-    them. ``touch`` refreshes ``last_seen`` on any inbound frame
+    previous handle, so presentation can close the superseded socket.
+    Re-adding the connection already stored in the slot is a heartbeat
+    refresh, not a supersede: it returns ``None`` and the live socket stays
+    open. The ``connection`` argument and the handle return values are opaque
+    adapter values (the doc's ``ConnectionHandle``) — application never
+    dereferences them. ``touch`` refreshes ``last_seen`` on any inbound frame
     (presentation's job). The registry sends no frames and closes no
     sockets: ``realtime_gateway`` does.
 

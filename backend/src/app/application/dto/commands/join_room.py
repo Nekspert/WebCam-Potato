@@ -6,3 +6,4 @@ class JoinRoomCommand:
     room_code: str
     player_id: str
     avatar_mode: str
+    connection: object
