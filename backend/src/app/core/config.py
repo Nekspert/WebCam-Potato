@@ -268,6 +268,8 @@ class GameRulesConfig(Settings):
     guest_auth_per_minute: int = Field(default=10, ge=1)
     room_lookup_per_minute: int = Field(default=30, ge=1)
     join_room_per_minute: int = Field(default=10, ge=1)
+    malformed_frame_limit: int = Field(default=10, ge=1)
+    malformed_frame_window: int = Field(default=60, ge=1)
     join_room_timeout: int = Field(default=5, ge=0)
     grace_reconnect: int = Field(default=10, ge=0)
     room_sweep_interval: int = Field(default=30, ge=1)

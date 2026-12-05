@@ -13,6 +13,7 @@ from typing import Protocol
 from app.application.ports import (
     Clock,
     ConnectionRegistry,
+    RateLimiter,
     RealtimeGateway,
     TokenService,
 )
@@ -102,6 +103,7 @@ class AppContainer:
     gateway: RealtimeGateway
     readiness: ReadinessSource
     token_service: TokenService
+    rate_limiter: RateLimiter
     clock: Clock
     rules: GameRulesConfig
 

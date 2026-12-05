@@ -11,6 +11,8 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 
+from starlette.websockets import WebSocket
+
 from app.core.config import get_logging_config
 from app.presentation.dependencies import AppContainer
 
@@ -114,3 +116,11 @@ def build_container() -> AppContainer:
     raise NotImplementedError(
         "Production adapters are not implemented; inject a test container into create_app()",
     )
+
+
+def _passthrough_handle(websocket: WebSocket) -> WebSocket:
+    """Fake-mode default: fakes treat the raw socket as an opaque handle.
+    Production MUST inject the adapter's handle - the real
+    adapters fail fast with TypeError on a raw socket otherwise."""
+
+    return websocket
