@@ -7,6 +7,7 @@ next attempt, and the wait grows while failures repeat.
 """
 
 import asyncio
+import time
 from itertools import pairwise
 
 import pytest
@@ -29,11 +30,12 @@ async def test_rejects_non_positive_interval() -> None:
 
 @pytest.mark.asyncio
 async def test_failure_is_not_retried_immediately() -> None:
-    loop = asyncio.get_running_loop()
     calls: list[float] = []
 
     async def failing() -> None:
-        calls.append(loop.time())
+        # perf_counter: high resolution on Windows; loop.time() can quantize
+        # two attempts into one tick and hide a real 10 ms wait.
+        calls.append(time.perf_counter())
         raise RuntimeError("dependency down")
 
     task = asyncio.create_task(periodic(0.05, failing, name="test"))
@@ -52,11 +54,10 @@ async def test_failure_is_not_retried_immediately() -> None:
 
 @pytest.mark.asyncio
 async def test_gaps_grow_while_failures_repeat() -> None:
-    loop = asyncio.get_running_loop()
     calls: list[float] = []
 
     async def failing() -> None:
-        calls.append(loop.time())
+        calls.append(time.perf_counter())
         raise RuntimeError("still down")
 
     task = asyncio.create_task(periodic(0.05, failing, name="test"))
@@ -75,25 +76,25 @@ async def test_gaps_grow_while_failures_repeat() -> None:
 
 @pytest.mark.asyncio
 async def test_success_after_failure_resumes_cadence() -> None:
-    loop = asyncio.get_running_loop()
+    """Deterministic: the loop cancels itself on the 3rd call, so the test
+    never races a wall-clock window. One failure, then two paced passes."""
     calls: list[float] = []
-    fail_first = True
+    task: asyncio.Task[None] | None = None
 
     async def flaky() -> None:
-        calls.append(loop.time())
-        nonlocal fail_first
-        if fail_first:
-            fail_first = False
+        calls.append(time.perf_counter())
+
+        if len(calls) == 1:
             raise RuntimeError("one-off")
+        if len(calls) >= 3 and task is not None:
+            task.cancel()  # enough evidence collected: stop cleanly
 
     task = asyncio.create_task(periodic(0.05, flaky, name="test"))
-    try:
-        await asyncio.sleep(0.4)
-    finally:
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
+    with pytest.raises(asyncio.CancelledError):
+        await task
 
-    assert len(calls) >= 3
-    gaps = [later - earlier for earlier, later in pairwise(calls[1:])]
+    assert len(calls) == 3
+    gaps = [later - earlier for earlier, later in pairwise(calls)]
+    # every transition waited roughly one interval: no tight retry, and the
+    # recovered loop kept its cadence (0.04 leaves room for timer resolution)
     assert all(gap >= 0.04 for gap in gaps)
