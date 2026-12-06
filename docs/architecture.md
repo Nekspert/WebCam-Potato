@@ -438,12 +438,15 @@ Redis
 ### Presentation
 
 > **Статус: WIP.** Ниже — целевая ответственность слоя, а не отчёт о готовности.
-> Уже работают: фабрика приложения и lifespan (`main.py`: очередь логов, фоновые
-> проходы с ограниченным backoff, гарантированное закрытие контейнера и
-> листенера), health-роутер, сквозной маппинг ошибок и явный жизненный цикл
-> контейнера (`lifecycle`). Заглушки: HTTP-ресурсы v1 (`auth`, `rooms`,
-> `leaderboard`, `rtc`) и WS-эндпоинт; менеджер соединений и производственные
-> адаптеры не реализованы (`build_container`).
+> Уже работают: фабрика приложения и lifespan (`main.py`/`lifespan.py`: очередь
+> логов, фоновые проходы с ограниченным backoff, гарантированное закрытие
+> контейнера и листенера), health-роутер, сквозной маппинг ошибок со словарём
+> литералов (`protocol.py`), HTTP v1 целиком (`auth`, `rooms`, `leaderboard`,
+> `rtc`: зависимости, схемы, теги, конверт ошибок) и WS v1: жизненный цикл
+> сокета, разбор кадров, обработчики, терминальность, malformed-бюджет и
+> закрытие вытесненного соединения. Остаются: производственные адаптеры
+> БД/Redis/планировщиков, realtime-адаптер (`infrastructure/realtime`) и
+> сборка `build_container`.
 
 Presentation отвечает:
 
@@ -2356,6 +2359,7 @@ TURN → relay
 | `GET /rooms/{code}` | 30 / 60 с | client IP | `GAME_ROOM_LOOKUP_PER_MINUTE` | 429 |
 | WS `join_room` | 10 / 60 с | `player_id` | `GAME_JOIN_ROOM_PER_MINUTE` | error + close `4429` |
 | WS `cursor_move` | 120 / 1 с | `player_id` + `match_id` | `GAME_CURSOR_RATE_LIMIT` | лишние сэмплы дропаются; ≥2× 5 с → error + close `4429` |
+| WS malformed frame | 10 / 60 с | `player_id` | `GAME_MALFORMED_FRAME_LIMIT` / `GAME_MALFORMED_FRAME_WINDOW` | error + close `4429` |
 
 Анти-чит курсора дополнительно проверяет:
 
@@ -2367,7 +2371,7 @@ player ownership      player_id из JWT, не из кадра
 message frequency     cursor_rate_limit
 ```
 
-Реализация лимитера: Redis `INCR` + `EXPIRE` по ключу `rate:{action}:{identity}` (фиксированное окно). `RateLimiter.check` сейчас возвращает `bool`, поэтому `retry_after_sec` — консервативная верхняя граница, равная окну. При недоступном Redis readiness отдаёт 503; лимитер не должен молча пропускать трафик, если зависимость обязательна для матча.
+Реализация лимитера: Redis `INCR` + `EXPIRE` по ключу `rate:{action}:{identity}` (фиксированное окно). `RateLimiter.check` — bare-gate для мест, которым достаточно `bool`; `consume` возвращает решение вместе с точным `retry_after_sec`, его используют REST- и WS-пути, чтобы не подменять остаток окна консервативной верхней границей. При недоступном Redis readiness отдаёт 503; лимитер не должен молча пропускать трафик, если зависимость обязательна для матча.
 
 Порядок проверок: аутентификация → существование игрока → rate limit → бизнес-правило. 429 не маскирует 401.
 

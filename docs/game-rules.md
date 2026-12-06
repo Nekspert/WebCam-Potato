@@ -64,13 +64,15 @@
 
 ### 3.1 TTL и лимиты (целевые значения)
 
-Эти значения описаны контрактом (`api-contract.md` §0.6, §4). Ключи конфига уже есть в `GameRulesConfig` и читаются реализованными use case: `guest_auth_per_minute` — `CreateGuestPlayerUseCase`, `room_lookup_per_minute` — `GetRoomUseCase`. Лимиты `join_room` и `cursor_move` относятся к ещё не реализованному WS-слою. Статус — `use-case-coverage.md` §5.1, §7.
+Эти значения описаны контрактом (`api-contract.md` §0.6, §4). Ключи конфига уже есть в `GameRulesConfig` и читаются реализованными use case: `guest_auth_per_minute` — `CreateGuestPlayerUseCase`, `room_lookup_per_minute` — `GetRoomUseCase`. Лимиты `join_room` и `cursor_move` применяет WS-слой (`JoinRoomUseCase`, `ProcessCursorMoveUseCase`); malformed-кадры считает endpoint через общий `RateLimiter`. Статус — `use-case-coverage.md` §5.1, §7.
 
 | Ключ | Env | Значение | Назначение |
 |---|---|---|---|
 | `guest_auth_per_minute` | `GAME_GUEST_AUTH_PER_MINUTE` | 10 | `POST /auth/guest`, client IP |
 | `room_lookup_per_minute` | `GAME_ROOM_LOOKUP_PER_MINUTE` | 30 | `GET /rooms/{code}`, client IP (анти-скан 4-символьного кода) |
 | `join_room_per_minute` | `GAME_JOIN_ROOM_PER_MINUTE` | 10 | WS `join_room`, `player_id` |
+| `malformed_frame_limit` | `GAME_MALFORMED_FRAME_LIMIT` | 10 | битые/неуместные WS-кадры на `player_id` за окно |
+| `malformed_frame_window` | `GAME_MALFORMED_FRAME_WINDOW` | 60 | сек — окно счётчика malformed-кадров |
 | `room_sweep_interval` | `GAME_ROOM_SWEEP_INTERVAL` | 30 | сек — период фонового поиска истёкших `waiting`-комнат |
 | `cursor_abuse_factor` | `GAME_CURSOR_ABUSE_FACTOR` | 2 | порог abuse = `factor × cursor_rate_limit` |
 | `cursor_abuse_window` | `GAME_CURSOR_ABUSE_WINDOW` | 5 | сек — сколько держится превышение до close `4429` |
