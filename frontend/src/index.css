@@ -13,6 +13,24 @@ body { margin: 0; min-width: 320px; min-height: 100vh; }
 button, input { font: inherit; }
 button { cursor: pointer; }
 
+.game-screen { position: relative; isolation: isolate; }
+.game-screen > :not(.game-potato-backdrop) { position: relative; z-index: 1; }
+.game-potato-backdrop { position: fixed; z-index: 0; inset: 76px 0 0; overflow: hidden; pointer-events: none; }
+.background-potato { position: absolute; display: block; opacity: .17; filter: brightness(1.18) saturate(.75); font-size: clamp(24px, 3vw, 42px); animation: potato-drift 9s ease-in-out infinite alternate; will-change: transform; }
+.background-potato-1 { left: 7%; top: 15%; animation-delay: -4s; }
+.background-potato-2 { left: 22%; top: 72%; animation-delay: -17s; font-size: 30px; }
+.background-potato-3 { left: 39%; top: 28%; animation-delay: -9s; font-size: 34px; }
+.background-potato-4 { left: 58%; top: 78%; animation-delay: -13s; }
+.background-potato-5 { left: 76%; top: 20%; animation-delay: -6s; font-size: 32px; }
+.background-potato-6 { left: 91%; top: 58%; animation-delay: -19s; }
+.background-potato-7 { left: 13%; top: 48%; animation-delay: -12s; font-size: 28px; }
+.background-potato-8 { left: 31%; top: 88%; animation-delay: -2s; }
+.background-potato-9 { left: 49%; top: 10%; animation-delay: -15s; font-size: 30px; }
+.background-potato-10 { left: 68%; top: 44%; animation-delay: -8s; }
+.background-potato-11 { left: 84%; top: 89%; animation-delay: -11s; font-size: 34px; }
+.background-potato-12 { left: 95%; top: 9%; animation-delay: -20s; font-size: 28px; }
+@keyframes potato-drift { from { transform: translate3d(-9px, -15px, 0) rotate(-18deg); } to { transform: translate3d(12px, 16px, 0) rotate(18deg); } }
+@media (prefers-reduced-motion: reduce) { .background-potato { animation: none; } }
 .arena { width: min(68vw, 600px); aspect-ratio: 1; border-radius: 50%; overflow: hidden; position: relative; background: #db9cf2; box-shadow: 0 0 90px #d48ae423; touch-action: none; isolation: isolate; cursor: none; }
 .sector { position: absolute; inset: 0; pointer-events: none; }
 .sector-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
