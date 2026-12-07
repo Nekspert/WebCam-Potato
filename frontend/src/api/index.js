@@ -3,10 +3,11 @@ import { openRoomSocket } from './realtime.js';
 import mockBackend from '@webcam-potato/mock-backend';
 
 const useMocks = import.meta.env.VITE_USE_MOCKS !== 'false';
-const adapter = useMocks ? mockBackend : httpApi;
+// Strategy: the app uses the same API contract with either the HTTP or mock implementation.
+const apiStrategy = useMocks ? mockBackend : httpApi;
 
 export const api = {
-  ...adapter,
-  openRoomSocket: useMocks ? adapter.openRoomSocket : openRoomSocket,
+  ...apiStrategy,
+  openRoomSocket: useMocks ? apiStrategy.openRoomSocket : openRoomSocket,
   isMock: useMocks,
 };

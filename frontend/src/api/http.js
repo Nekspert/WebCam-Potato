@@ -31,6 +31,7 @@ async function request(path, { token, method = 'GET', body } = {}) {
   return payload;
 }
 
+// Adapter: translate the frontend API operations into the backend's REST/JSON contract.
 export const httpApi = {
   createGuest: username => request('/auth/guest', { method: 'POST', body: { username } }),
   getProfile: token => request('/players/me', { token }),

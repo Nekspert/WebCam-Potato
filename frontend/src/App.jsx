@@ -10,6 +10,7 @@ import { ResultScreen } from './components/screens/ResultScreen.jsx';
 import { LeaderboardScreen } from './components/screens/LeaderboardScreen.jsx';
 
 export default function App() {
+  const inviteCode = window.location.pathname.match(/^\/join\/([A-Z0-9]{4})\/?$/i)?.[1]?.toUpperCase() || '';
   const [screen, setScreen] = useState('nickname');
   const [auth, setAuth] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -27,7 +28,7 @@ export default function App() {
   const [remoteStreams, setRemoteStreams] = useState({});
   const [leaderboard, setLeaderboard] = useState([]);
   const [nickname, setNickname] = useState('');
-  const [roomCode, setRoomCode] = useState('');
+  const [roomCode, setRoomCode] = useState(inviteCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const connectionRef = useRef(null);
@@ -181,7 +182,7 @@ export default function App() {
     event.preventDefault(); setBusy(true); setError('');
     try {
       const player = await api.createGuest(nickname);
-      setAuth(player); setProfile(player); setScreen('home');
+      setAuth(player); setProfile(player); setScreen(inviteCode ? 'rooms' : 'home');
     } catch (cause) { setError(cause.message); }
     finally { setBusy(false); }
   }
