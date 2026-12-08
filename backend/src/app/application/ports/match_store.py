@@ -10,8 +10,8 @@ class MatchStore(Protocol):
     A running ``Match`` (60 Hz ticks, cursors, score) lives here, not in
     ``MatchRepository``: per-tick writes to PostgreSQL are forbidden by
     architecture. ``get`` hands out the live mutable aggregate, so only
-    one game loop may write to it. ``remove`` is an atomic pop so a match
-    cannot be finalized twice (timer vs ``FinishMatchUseCase``). ``put``
+    one game loop may write to it. The finalizer removes a match after
+    its result is persisted. ``put``
     returns ``False`` when the room already has a live match instead of
     silently replacing it.
     """

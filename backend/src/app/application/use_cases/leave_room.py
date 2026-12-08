@@ -57,10 +57,10 @@ class LeaveRoomUseCase:
             room.remove_member(player_id)
 
             await self._rooms.save(room)
+            self._autostart.cancel(code)
             await self._realtime_gateway.broadcast(
                 code, mappings.player_left(player_id, "left")
             )
-            self._autostart.cancel(code)
             return
 
         # Explicit leave during a match: immediate forfeit, no grace window.

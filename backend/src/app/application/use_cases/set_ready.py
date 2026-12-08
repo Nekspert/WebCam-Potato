@@ -69,14 +69,13 @@ class SetReadyUseCase:
         room.mark_ready(player_id, command.ready)
 
         await self._rooms.save(room)
-        await self._realtime_gateway.broadcast(
-            code, mappings.ready_changed(player_id, command.ready)
-        )
-
         if room.all_ready:
             self._schedule_autostart(code)
         else:
             self._scheduler.cancel(code)
+        await self._realtime_gateway.broadcast(
+            code, mappings.ready_changed(player_id, command.ready)
+        )
 
     def _schedule_autostart(self, code: RoomCode) -> None:
         self._scheduler.schedule(

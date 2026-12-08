@@ -86,7 +86,7 @@ class HandleDisconnectUseCase:
             await self._remove_from_waiting_room(room, code, player_id, command.reason)
             return
 
-        await self._disconnect_during_match(code, player_id, command.reason)
+        await self._disconnect_during_match(room, player_id, command.reason)
 
     async def _remove_from_waiting_room(
         self, room: Room, code: RoomCode, player_id: PlayerId, reason: str
@@ -97,14 +97,15 @@ class HandleDisconnectUseCase:
         room.remove_member(player_id)
 
         await self._rooms.save(room)
+        self._autostart.cancel(code)
         await self._realtime_gateway.broadcast(
             code, mappings.player_left(player_id, reason)
         )
-        self._autostart.cancel(code)
 
     async def _disconnect_during_match(
-        self, code: RoomCode, player_id: PlayerId, reason: str
+        self, room: Room, player_id: PlayerId, reason: str
     ) -> None:
+        code = room.code
         if not self._connections.list_room(code):
             # KC-D4: both sides are gone — abort, never persist, close room.
             self._grace.cancel(code)
@@ -120,16 +121,22 @@ class HandleDisconnectUseCase:
             return
 
         grace_sec = self._rules.grace_reconnect
-        await self._realtime_gateway.broadcast(
-            code, mappings.player_disconnected(player_id, reason, grace_sec)
-        )
+        match_id = room.current_match_id
         self._grace.schedule(
             code,
             delay_seconds=float(grace_sec),
-            action=lambda: self._fire_grace(code, player_id),
+            action=lambda: self._fire_grace(code, player_id, match_id),
+        )
+        await self._realtime_gateway.broadcast(
+            code, mappings.player_disconnected(player_id, reason, grace_sec)
         )
 
-    async def _fire_grace(self, code: RoomCode, leaver: PlayerId) -> None:
+    async def _fire_grace(
+        self, code: RoomCode, leaver: PlayerId, match_id: str | None
+    ) -> None:
+        room = await self._rooms.find_by_code_for_update(code)
+        if room is None or not room.is_running or room.current_match_id != match_id:
+            return
         if any(ref.player_id == leaver for ref in self._connections.list_room(code)):
             return  # reconnected within the grace window (KC-D3)
 

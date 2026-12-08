@@ -18,7 +18,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ..application.readiness import Probe, ProbeResult
-from ..core.config import get_backend_config, get_database_config
 
 
 class PostgresProbe:
@@ -55,41 +54,25 @@ class RedisProbe:
 
 
 class DependencyHealth:
-    """Owns the readiness clients and their lifetime; wired in ``main.py``."""
+    """Share the process connection pools between all use cases and probes."""
 
-    def __init__(self) -> None:
-        self._engine: AsyncEngine | None = None
-        self._redis: Redis | None = None
+    def __init__(self, database_url: str, redis_url: str) -> None:
+        self.engine = create_async_engine(
+            database_url,
+            pool_pre_ping=True,
+            hide_parameters=True,
+            connect_args={"timeout": 3},
+        )
+        self.redis = Redis.from_url(
+            redis_url, socket_connect_timeout=2, socket_timeout=2
+        )
+        self._probes = (PostgresProbe(self.engine), RedisProbe(self.redis))
 
     def probes(self) -> Sequence[Probe]:
-        """Probe set for the current request.
-
-        Clients resolve lazily so importing this module opens no connection.
-        """
-        return PostgresProbe(self._engine_for_probes()), RedisProbe(
-            self._redis_client()
-        )
+        return self._probes
 
     async def aclose(self) -> None:
-        """Release both clients on shutdown."""
-        if self._redis is not None:
-            await self._redis.aclose()
-            self._redis = None
-        if self._engine is not None:
-            await self._engine.dispose()
-            self._engine = None
-
-    def _engine_for_probes(self) -> AsyncEngine:
-        if self._engine is None:
-            self._engine = create_async_engine(
-                get_database_config().postgres.database_url_asyncpg,
-                pool_size=1,
-                max_overflow=0,
-                pool_pre_ping=True,
-            )
-        return self._engine
-
-    def _redis_client(self) -> Redis:
-        if self._redis is None:
-            self._redis = Redis.from_url(get_backend_config().redis.backend_url)
-        return self._redis
+        try:
+            await self.redis.aclose()
+        finally:
+            await self.engine.dispose()

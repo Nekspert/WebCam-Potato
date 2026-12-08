@@ -230,3 +230,16 @@ async def test_parallel_executes_start_the_match_once(
     assert len(match_store.list()) == 1
     assert len(realtime_gateway.broadcasts) == 1
     assert len(room_repository.saved_rooms) == 1
+
+
+@pytest.mark.asyncio
+async def test_failed_room_commit_does_not_publish_a_live_match(
+    start_match_use_case,
+    ready_room,
+    room_repository,
+    match_store,
+) -> None:
+    room_repository.save_error = InvalidRoomStateError()
+    with pytest.raises(InvalidRoomStateError):
+        await start_match_use_case.execute(_command(ready_room))
+    assert match_store.get(ready_room.code) is None

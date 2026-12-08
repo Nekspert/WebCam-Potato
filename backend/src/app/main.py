@@ -27,6 +27,7 @@ from app.core.config import (
     get_cors_config,
     get_project_config,
 )
+from app.infrastructure.realtime import WsHandle
 from app.presentation.dependencies import AppContainer
 from app.presentation.errors import register_exception_handlers
 from app.presentation.health import build_health_router
@@ -53,6 +54,7 @@ def create_app(
     """
     if container is None:
         container = build_container()
+        make_handle = make_handle or WsHandle
 
     project_config = get_project_config()
     api_config = get_api_config()

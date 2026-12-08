@@ -80,3 +80,29 @@ def test_dict_config_creates_a_real_listener() -> None:
         logging.root.setLevel(root_level)
 
     assert isinstance(listener, logging_module.QueueListener)
+
+
+def test_transport_does_not_log_handshake_query_or_frames(monkeypatch):
+    from app.core.config import LoggingConfig
+
+    monkeypatch.setattr(
+        logging_module, "get_logging_settings", lambda: LoggingConfig(log_level="debug")
+    )
+    config = logging_module.get_logging_config()
+    assert config["loggers"]["uvicorn.error"]["level"] >= logging.WARNING
+    assert config["loggers"]["websockets"]["level"] >= logging.WARNING
+    assert config["loggers"]["uvicorn.access"]["handlers"] == []
+
+
+def test_json_logging_outputs_structured_record(monkeypatch):
+    import json
+
+    from app.core.config import LoggingConfig
+
+    monkeypatch.setattr(
+        logging_module, "get_logging_settings", lambda: LoggingConfig(log_format="json")
+    )
+    config = logging_module.get_logging_config()["formatters"]["default"]
+    formatter = config["()"]()
+    record = logging.LogRecord("game", logging.INFO, "", 0, "room %s", ("ready",), None)
+    assert json.loads(formatter.format(record))["message"] == "room ready"

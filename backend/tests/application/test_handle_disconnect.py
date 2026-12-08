@@ -79,6 +79,77 @@ def _last_payload(realtime_gateway: FakeRealtimeGateway) -> dict:
     return realtime_gateway.broadcasts[-1][1].data
 
 
+@pytest.mark.asyncio
+async def test_old_grace_does_not_forfeit_new_match_under_reused_code(
+    handle_disconnect_use_case,
+    running_room,
+    room_repository,
+    match_store,
+    connection_registry,
+    grace_scheduler,
+    match_rules,
+) -> None:
+    alice = running_room.players[0]
+    _connect(connection_registry, running_room)
+    await handle_disconnect_use_case.execute(_command(running_room, alice.id.value))
+    _, action = grace_scheduler.pending[str(running_room.code)]
+    match_store.remove(running_room.code)
+    replacement = Room.create(
+        alice,
+        code=running_room.code,
+        avatar_mode=AvatarMode.WEBCAM,
+        ttl=TTL,
+        created_at=NOW,
+    )
+    replacement.add_player(running_room.players[1], avatar_mode=AvatarMode.AVATAR)
+    for player in replacement.players:
+        replacement.mark_ready(player.id, True)
+    new_match = replacement.start_match(now=NOW)
+    new_match.start(match_rules, now=NOW)
+    room_repository.seed_aggregate(replacement)
+    match_store.put(new_match)
+
+    await action()
+
+    assert match_store.get(replacement.code) is new_match
+    assert new_match.is_active
+
+
+@pytest.mark.asyncio
+async def test_failed_disconnect_delivery_still_starts_grace(
+    handle_disconnect_use_case,
+    running_room,
+    connection_registry,
+    realtime_gateway,
+    grace_scheduler,
+) -> None:
+    _connect(connection_registry, running_room)
+    realtime_gateway.broadcast_error = RuntimeError("transport failed")
+    with pytest.raises(RuntimeError):
+        await handle_disconnect_use_case.execute(
+            _command(running_room, running_room.host_player_id.value)
+        )
+    assert str(running_room.code) in grace_scheduler.pending
+
+
+@pytest.mark.asyncio
+async def test_lobby_disconnect_cancels_deadline_even_if_delivery_fails(
+    handle_disconnect_use_case,
+    joined_room,
+    connection_registry,
+    realtime_gateway,
+    start_scheduler,
+) -> None:
+    _connect(connection_registry, joined_room)
+    start_scheduler.schedule(joined_room.code, delay_seconds=3, action=_pending_action)
+    realtime_gateway.broadcast_error = RuntimeError("transport failed")
+    with pytest.raises(RuntimeError):
+        await handle_disconnect_use_case.execute(
+            _command(joined_room, joined_room.host_player_id.value)
+        )
+    assert start_scheduler.pending == {}
+
+
 @pytest.fixture()
 def joined_room(room_repository: FakeRoomRepository) -> Room:
     """Waiting room with both players joined, nobody ready yet."""

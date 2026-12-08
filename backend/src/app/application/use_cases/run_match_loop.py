@@ -5,7 +5,6 @@ from app.application.dto.realtime import mappings
 from app.application.ports import Clock, MatchStore, RealtimeGateway
 from app.application.use_cases.finish_match import FinishMatchUseCase
 from app.domain.entities import Match
-from app.domain.enums import FinishReason
 from app.domain.events import GoalScored, MatchFinished, Respawn
 
 
@@ -24,10 +23,9 @@ class RunMatchLoopUseCase:
     tick events in domain order: ``goal_scored`` → ``respawn`` → terminal.
 
     A ``MatchFinished`` from ``tick`` is terminal ``timer`` (the only finish
-    path reachable by ticking): the pass hands over to
-    ``FinishMatchUseCase`` — claim via ``MatchStore.remove``, persistence,
-    stats, the ``match_finished`` frame. Double finalization is impossible:
-    the claim is a pop.
+    path reachable by ticking). FinishMatch serializes finalizers per room,
+    persists the result, then removes the match. A persistence failure leaves
+    a finished match available for a later pass.
     """
 
     _match_store: MatchStore
@@ -37,6 +35,11 @@ class RunMatchLoopUseCase:
 
     async def execute(self) -> None:
         for match in self._match_store.list():
+            if self._match_store.get(match.room_code) is not match:
+                continue
+            if match.is_finished:
+                await self._finish(match)
+                continue
             if not match.is_active:
                 continue
 
@@ -52,15 +55,20 @@ class RunMatchLoopUseCase:
                     frame = mappings.respawn(event)
                 else:  # MatchFinished — terminal timer, claimed by FinishMatch
                     assert isinstance(event, MatchFinished)
-                    await self._finish_match.execute(
-                        FinishMatchCommand(
-                            room_code=match.room_code.value,
-                            reason=FinishReason.TIMER,
-                            player_id=None,
-                        )
-                    )
+                    if self._match_store.get(match.room_code) is match:
+                        await self._finish(match)
                     continue
                 await self._realtime_gateway.broadcast(match.room_code, frame)
+
+    async def _finish(self, match: Match) -> None:
+        assert match.finish_reason is not None
+        await self._finish_match.execute(
+            FinishMatchCommand(
+                room_code=match.room_code.value,
+                reason=match.finish_reason.value,
+                player_id=match.loser_id.value if match.loser_id else None,
+            )
+        )
 
     @staticmethod
     def _tick_interval(match: Match) -> float:

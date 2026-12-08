@@ -32,6 +32,7 @@ class Room:
     created_at: dt.datetime = field(default_factory=lambda: dt.datetime.now(dt.UTC))
     expires_at: dt.datetime = field(kw_only=True)
     current_match_id: str | None = None
+    revision: int = field(default=0, compare=False, repr=False, kw_only=True)
 
     @classmethod
     def create(

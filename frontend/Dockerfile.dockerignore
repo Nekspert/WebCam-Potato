@@ -1,0 +1,21 @@
+# This Dockerfile uses the repository root as its build context.
+**
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/vite.config.js
+!frontend/src/
+!frontend/src/**
+!frontend/packages/
+!frontend/packages/mock-backend/
+!frontend/packages/mock-backend/package.json
+!frontend/packages/mock-backend/src/
+!frontend/packages/mock-backend/src/**
+!infrastructure/
+!infrastructure/nginx/
+!infrastructure/nginx/default.conf
+**/.env*
+**/certs
+**/*.pem
+**/node_modules

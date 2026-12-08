@@ -109,8 +109,8 @@ def match_store() -> FakeMatchStore:
 
 
 @pytest.fixture()
-def match_repository() -> FakeMatchRepository:
-    return FakeMatchRepository()
+def match_repository(player_repository: FakePlayerRepository) -> FakeMatchRepository:
+    return FakeMatchRepository(player_repository)
 
 
 @pytest.fixture()

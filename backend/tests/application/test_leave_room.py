@@ -58,6 +58,26 @@ def _command(room: Room, player_id: PlayerId | str) -> LeaveRoomCommand:
 
 
 @pytest.mark.asyncio
+async def test_waiting_member_leave_cancels_deadline_even_if_delivery_fails(
+    leave_room,
+    room_repository,
+    realtime_gateway,
+    start_scheduler,
+) -> None:
+    room = _waiting_room()
+    room_repository.seed_aggregate(room)
+
+    async def pending() -> None:
+        pass
+
+    start_scheduler.schedule(room.code, delay_seconds=3, action=pending)
+    realtime_gateway.broadcast_error = RuntimeError("transport failed")
+    with pytest.raises(RuntimeError):
+        await leave_room.execute(_command(room, room.host_player_id))
+    assert start_scheduler.pending == {}
+
+
+@pytest.mark.asyncio
 async def test_waiting_member_leave_removes_member_saves_and_broadcasts(
     leave_room: LeaveRoomUseCase,
     room_repository: FakeRoomRepository,

@@ -35,24 +35,20 @@ class FakePlayerRepository:
         self.created_players: list[Player] = []
         self.created_records: list[PlayerRecord] = []
         self.stats_calls: list[tuple[PlayerId, int, int]] = []
-        self.stats_error: Exception | None = None
 
     def seed(self, *records: PlayerRecord) -> None:
         for record in records:
             self.players[record.player_id] = record
 
-    async def find_by_username(self, username: Username) -> PlayerRecord | None:
-        self.lookups.append(username)
-        return next(
-            (record for record in self.players.values() if record.username == username),
-            None,
-        )
-
     async def find_by_id(self, player_id: PlayerId) -> PlayerRecord | None:
         self.id_lookups.append(player_id)
         return self.players.get(player_id)
 
-    async def create(self, player: Player) -> PlayerRecord:
+    async def get_or_create(self, player: Player) -> tuple[PlayerRecord, bool]:
+        self.lookups.append(player.username)
+        for existing in self.players.values():
+            if existing.username == player.username:
+                return existing, False
         record = PlayerRecord(
             player_id=player.id,
             username=player.username,
@@ -65,18 +61,18 @@ class FakePlayerRepository:
         self.created_records.append(record)
         self.created_players.append(player)
 
-        return record
+        return record, True
 
-    async def update_stats(
+    def record_result(
         self, player_id: PlayerId, *, wins_delta: int, losses_delta: int
     ) -> None:
-        if self.stats_error is not None:
-            raise self.stats_error
-
         self.stats_calls.append((player_id, wins_delta, losses_delta))
         record = self.players[player_id]
         self.players[player_id] = replace(
-            record, wins=record.wins + wins_delta, losses=record.losses + losses_delta
+            record,
+            wins=record.wins + wins_delta,
+            losses=record.losses + losses_delta,
+            matches_played=record.matches_played + 1,
         )
 
 
@@ -104,13 +100,22 @@ class FakeMatchStore:
 
 
 class FakeMatchRepository:
-    def __init__(self) -> None:
+    def __init__(self, players: FakePlayerRepository) -> None:
+        self.players = players
         self.saved: list[Match] = []
         self.save_error: Exception | None = None
 
     async def save(self, match: Match) -> None:
         if self.save_error is not None:
             raise self.save_error
+        if any(saved.match_id == match.match_id for saved in self.saved):
+            return
+        if match.winner_id and match.loser_id:
+            self.players.record_result(match.winner_id, wins_delta=1, losses_delta=0)
+            self.players.record_result(match.loser_id, wins_delta=0, losses_delta=1)
+        else:
+            for pid in match.player_ids:
+                self.players.record_result(pid, wins_delta=0, losses_delta=0)
         self.saved.append(match)
 
 

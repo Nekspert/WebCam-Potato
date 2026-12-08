@@ -6,12 +6,12 @@ why the docs run uvicorn with ``--factory``. ``reload`` stays a local-dev
 convenience and never runs in production (``DEBUG=false``).
 
 Exactly one worker is a *correctness* requirement, not tuning: the
-connection registry, match store, schedulers and rate limiter are
+connection registry, rooms, match store and schedulers are
 in-process state. A second worker would split one room across processes —
 its broadcasts would never reach sockets in the other worker, and its
 match loop would double-tick the same match. Multi-worker needs shared
 adapters first (Redis pub/sub fan-out, a leader lock for background
-passes, distributed limiter/scheduler).
+passes and shared scheduling).
 """
 
 import uvicorn

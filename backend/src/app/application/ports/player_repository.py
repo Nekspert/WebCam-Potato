@@ -2,18 +2,14 @@ from typing import Protocol
 
 from app.application.dto.read_models import PlayerRecord
 from app.domain.entities import Player
-from app.domain.value_objects import PlayerId, Username
+from app.domain.value_objects import PlayerId
 
 
 class PlayerRepository(Protocol):
-    """Port: persistence of players (identity for writes, records for reads)."""
-
-    async def find_by_username(self, username: Username) -> PlayerRecord | None: ...
+    """Guest identities and player profiles. MatchRepository owns result writes."""
 
     async def find_by_id(self, player_id: PlayerId) -> PlayerRecord | None: ...
 
-    async def create(self, player: Player) -> PlayerRecord: ...
-
-    async def update_stats(
-        self, player_id: PlayerId, *, wins_delta: int, losses_delta: int
-    ) -> None: ...
+    async def get_or_create(self, player: Player) -> tuple[PlayerRecord, bool]:
+        """Resolve a unique normalized nickname. Exactly one caller sees created=True."""
+        ...

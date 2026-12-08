@@ -12,13 +12,14 @@ class RoomRepository(Protocol):
     ``create`` is atomic and must not rely on a preceding read: storage
     enforces a unique active room code and at most one active room per player.
     On conflict it persists nothing and raises ``RoomCodeConflictError`` or
-    ``ActiveRoomConflictError``; the adapter translates database constraint
-    violations into those errors.
+    ``ActiveRoomConflictError``. An expired waiting room releases its
+    membership even when the next sweep has not removed the record yet.
 
     ``find_by_code_for_update`` hands out the mutable ``Room`` aggregate for
     state transitions (ready, start); ``find_by_code`` returns the frozen
-    ``RoomRecord`` read model. ``save`` persists an aggregate mutated through
-    those transitions.
+    ``RoomRecord`` read model. ``save`` persists the edited revision or raises
+    ``InvalidRoomStateError`` on a stale update and ``ActiveRoomConflictError``
+    if a player already belongs to a different active room.
 
     ``find_expired(now)`` lists ``waiting`` rooms with ``expires_at <= now``
     (KC-R6). ``running`` and ``finished`` rooms are never returned: their

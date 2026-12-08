@@ -136,24 +136,17 @@ async def test_two_matches_tick_independently(
 
 
 @pytest.mark.asyncio
-async def test_non_active_matches_are_skipped(
+async def test_terminal_match_is_finalized_without_an_extra_tick(
     match_loop_use_case: RunMatchLoopUseCase,
-    match_store: FakeMatchStore,
-    match_rules: GameRulesConfig,
+    active_match: Match,
     realtime_gateway: FakeRealtimeGateway,
 ) -> None:
-    ended = _active_match(match_rules)
-    ended.finish_by_timer(now=NOW)
-    aborted = _active_match(match_rules)
-    aborted.abort(now=NOW)
-    match_store.put(ended)
-    match_store.put(aborted)
+    active_match.finish_by_timer(now=NOW)
 
     await match_loop_use_case.execute()
 
-    assert realtime_gateway.broadcasts == []
-    assert ended.seq == 0
-    assert aborted.seq == 0
+    assert _frame_types(realtime_gateway) == [RealtimeEventType.MATCH_FINISHED]
+    assert active_match.seq == 0
 
 
 @pytest.mark.asyncio

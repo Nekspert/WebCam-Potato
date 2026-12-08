@@ -7,6 +7,7 @@ from app.application.dto.commands import JoinRoomCommand
 from app.application.dto.read_models import PlayerRecord, RoomRecord
 from app.application.dto.realtime import RealtimeEventType
 from app.application.exceptions import (
+    ActiveRoomConflictError,
     AlreadyInRoomError,
     RoomNotFoundError,
     TooManyRequestsError,
@@ -611,3 +612,21 @@ async def test_removed_conn_registry_after_room_error(
         await join_room.execute(_command(room, bob.player_id.value))
 
     assert len(connection_registry.entries) == 0
+
+
+@pytest.mark.asyncio
+async def test_membership_conflict_at_commit_reports_the_active_room(
+    join_room,
+    player_repository,
+    room_repository,
+    connection_registry,
+    make_player_record,
+) -> None:
+    room = _room()
+    room_repository.seed_aggregate(room)
+    room_repository.save_error = ActiveRoomConflictError(details={"room_code": "WXYZ"})
+    bob = _seed_joiner(player_repository, make_player_record)
+    with pytest.raises(AlreadyInRoomError) as raised:
+        await join_room.execute(_command(room, bob.player_id.value))
+    assert raised.value.details == {"room_code": "WXYZ"}
+    assert connection_registry.entries == {}

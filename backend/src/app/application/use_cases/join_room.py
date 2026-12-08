@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from app.application.dto.commands import JoinRoomCommand
 from app.application.dto.realtime import mappings
 from app.application.exceptions import (
+    ActiveRoomConflictError,
     AlreadyInRoomError,
     RoomNotFoundError,
     TooManyRequestsError,
@@ -129,15 +130,17 @@ class JoinRoomUseCase:
         )
         member = room.members[-1]  # the member appended by the aggregate
 
+        try:
+            await self._rooms.save(room)
+        except ActiveRoomConflictError as exc:
+            raise AlreadyInRoomError(
+                message="Player is already in another active room",
+                details=exc.details,
+            ) from exc
+
         superseded = self._connections.add(
             code, player_id, command.connection, now=self._clock.now()
         )
-
-        try:
-            await self._rooms.save(room)
-        except Exception:
-            self._connections.remove(code, player_id, connection=command.connection)
-            raise
 
         await self._send_room_joined(room, player_id)
         await self._realtime_gateway.broadcast(code, mappings.player_joined(member))

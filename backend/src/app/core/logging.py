@@ -12,7 +12,9 @@ by necessity — so is the module flag that keeps start/stop idempotent:
 """
 
 import asyncio
+import json
 import logging.config
+from datetime import UTC, datetime
 from logging import Logger
 from logging.handlers import QueueHandler, QueueListener
 from typing import Any
@@ -22,10 +24,29 @@ from .config import get_logging_config as get_logging_settings
 _listener_started = False
 
 
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        data = {
+            "time": datetime.fromtimestamp(record.created, UTC).isoformat(),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if record.exc_info:
+            data["exception"] = self.formatException(record.exc_info)
+        return json.dumps(data, ensure_ascii=False)
+
+
 def get_logging_config() -> dict[str, Any]:
-    formatter = {
-        "format": get_logging_settings().log_format,
-    }
+    settings = get_logging_settings()
+    formatter = (
+        {"()": JsonFormatter}
+        if settings.log_format == "json"
+        else {"format": settings.log_format}
+    )
+    # Uvicorn includes the JWT query in handshake logs. Debug frame logs
+    # can also contain SDP. nginx supplies query-free access logs.
+    transport_level = max(logging.WARNING, settings.log_level_value)
 
     handler = {
         "class": "logging.StreamHandler",
@@ -57,18 +78,19 @@ def get_logging_config() -> dict[str, Any]:
                 "handlers": ["queue_handler"],
                 "propagate": False,
             },
+            "websockets": {"level": transport_level},
             "uvicorn.error": {
-                "level": get_logging_settings().log_level_value,
+                "level": transport_level,
                 "handlers": ["queue_handler"],
                 "propagate": False,
             },
             "uvicorn.access": {
-                "level": get_logging_settings().log_level_value,
-                "handlers": ["queue_handler"],
+                "level": transport_level,
+                "handlers": [],
                 "propagate": False,
             },
             "sqlalchemy.engine": {
-                "level": "INFO",  # WARNING
+                "level": "WARNING",
                 "handlers": [],
                 "propagate": True,
             },

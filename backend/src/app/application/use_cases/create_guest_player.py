@@ -37,13 +37,7 @@ class CreateGuestPlayerUseCase:
                 },
             )
 
-        existing = await self._players.find_by_username(username)
-        is_new = existing is None
-
-        if existing is None:
-            player = await self._players.create(Player(username=username))
-        else:
-            player = existing
+        player, is_new = await self._players.get_or_create(Player(username=username))
 
         token = self._tokens.issue(player_id=player.player_id, username=player.username)
         return GuestPlayerResult(

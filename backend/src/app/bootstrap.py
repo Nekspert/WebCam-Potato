@@ -13,7 +13,42 @@ from collections.abc import Awaitable, Callable
 
 from starlette.websockets import WebSocket
 
-from app.core.config import get_logging_config
+from app.application.use_cases import (
+    CreateGuestPlayerUseCase,
+    CreateRoomUseCase,
+    DeleteRoomUseCase,
+    ExpireIdleRoomsUseCase,
+    FinishMatchUseCase,
+    GetCurrentPlayerUseCase,
+    GetLeaderboardUseCase,
+    GetRoomUseCase,
+    GetRtcConfigUseCase,
+    HandleDisconnectUseCase,
+    HandleHeartbeatUseCase,
+    HandleReconnectUseCase,
+    JoinRoomUseCase,
+    LeaveRoomUseCase,
+    ProcessCursorMoveUseCase,
+    RelayWebRtcSignalUseCase,
+    RunMatchLoopUseCase,
+    SetReadyUseCase,
+    StartMatchUseCase,
+)
+from app.core.config import get_config, get_logging_config
+from app.infrastructure.live import (
+    DeadlineScheduler,
+    MemoryMatchStore,
+    MemoryRoomRepository,
+)
+from app.infrastructure.persistence import (
+    PostgresLeaderboardRepository,
+    PostgresMatchRepository,
+    PostgresPlayerRepository,
+)
+from app.infrastructure.rate_limiter import RedisRateLimiter
+from app.infrastructure.readiness import DependencyHealth
+from app.infrastructure.realtime import build_realtime_ports
+from app.infrastructure.runtime import JwtTokenService, RoomCodes, SystemClock
 from app.presentation.dependencies import AppContainer
 
 logger = logging.getLogger(__name__)
@@ -104,17 +139,175 @@ async def periodic(
 
 
 def build_container() -> AppContainer:
-    """Wire production adapters; raises until they exist.
-
-    The container is constructed exactly once per process, here — next to
-    nothing else knows how the pieces fit together. Until the real
-    repositories, clock, rate limiter, schedulers, connection manager and
-    readiness probes exist, a *loud* failure is the correct behavior: an
-    accidental production start must not silently fall back to test fakes.
-    Tests inject their own container into ``create_app`` instead.
-    """
-    raise NotImplementedError(
-        "Production adapters are not implemented; inject a test container into create_app()",
+    """Construct and share one set of adapters per application process."""
+    config = get_config()
+    rules = config.game_rules
+    resources = DependencyHealth(
+        config.db.postgres.database_url_asyncpg, config.backend.redis.backend_url
+    )
+    clock = SystemClock()
+    rooms = MemoryRoomRepository(now=clock.now)
+    store = MemoryMatchStore()
+    players = PostgresPlayerRepository(resources.engine)
+    matches = PostgresMatchRepository(resources.engine)
+    leaderboard = PostgresLeaderboardRepository(resources.engine)
+    connections, gateway = build_realtime_ports()
+    autostart, grace = DeadlineScheduler(), DeadlineScheduler()
+    tokens = JwtTokenService()
+    limiter = RedisRateLimiter(resources.redis)
+    start_match = StartMatchUseCase(
+        _rooms=rooms,
+        _match_store=store,
+        _clock=clock,
+        _realtime_gateway=gateway,
+        _rules=rules,
+    )
+    finish_match = FinishMatchUseCase(
+        _players=players,
+        _matches=matches,
+        _match_store=store,
+        _rooms=rooms,
+        _clock=clock,
+        _realtime_gateway=gateway,
+    )
+    handle_disconnect = HandleDisconnectUseCase(
+        _rooms=rooms,
+        _connections=connections,
+        _grace=grace,
+        _autostart=autostart,
+        _clock=clock,
+        _realtime_gateway=gateway,
+        _finish_match=finish_match,
+        _rules=rules,
+    )
+    create_guest_player = CreateGuestPlayerUseCase(
+        _players=players,
+        _tokens=tokens,
+        _limiter=limiter,
+        _rules=rules,
+    )
+    get_current_player = GetCurrentPlayerUseCase(
+        _players=players,
+        _rooms=rooms,
+    )
+    create_room = CreateRoomUseCase(
+        _rooms=rooms,
+        _players=players,
+        _clock=clock,
+        _generator=RoomCodes(),
+        _limiter=limiter,
+        _frontend=config.frontend,
+        _rules=rules,
+    )
+    get_room = GetRoomUseCase(
+        _rooms=rooms,
+        _clock=clock,
+        _limiter=limiter,
+        _rules=rules,
+    )
+    delete_room = DeleteRoomUseCase(
+        _players=players,
+        _rooms=rooms,
+        _clock=clock,
+        _realtime_gateway=gateway,
+        _finish_match=finish_match,
+        _autostart=autostart,
+    )
+    get_leaderboard = GetLeaderboardUseCase(
+        _leaderboard=leaderboard,
+    )
+    get_rtc_config = GetRtcConfigUseCase(
+        _clock=clock,
+        _turn=config.turn,
+    )
+    join_room = JoinRoomUseCase(
+        _rooms=rooms,
+        _players=players,
+        _clock=clock,
+        _limiter=limiter,
+        _realtime_gateway=gateway,
+        _rules=rules,
+        _connections=connections,
+    )
+    set_ready = SetReadyUseCase(
+        _rooms=rooms,
+        _clock=clock,
+        _realtime_gateway=gateway,
+        _scheduler=autostart,
+        _start_match=start_match,
+        _rules=rules,
+    )
+    process_cursor_move = ProcessCursorMoveUseCase(
+        _match_store=store,
+        _limiter=limiter,
+        _clock=clock,
+        _rules=rules,
+    )
+    relay_webrtc_signal = RelayWebRtcSignalUseCase(
+        _rooms=rooms,
+        _realtime_gateway=gateway,
+    )
+    leave_room = LeaveRoomUseCase(
+        _rooms=rooms,
+        _clock=clock,
+        _realtime_gateway=gateway,
+        _finish_match=finish_match,
+        _autostart=autostart,
+    )
+    handle_reconnect = HandleReconnectUseCase(
+        _rooms=rooms,
+        _players=players,
+        _match_store=store,
+        _connections=connections,
+        _grace=grace,
+        _clock=clock,
+        _realtime_gateway=gateway,
+    )
+    run_match_loop = RunMatchLoopUseCase(
+        _match_store=store,
+        _clock=clock,
+        _realtime_gateway=gateway,
+        _finish_match=finish_match,
+    )
+    handle_heartbeat = HandleHeartbeatUseCase(
+        _connections=connections,
+        _gateway=gateway,
+        _disconnect=handle_disconnect,
+        _clock=clock,
+        _rules=rules,
+    )
+    expire_idle_rooms = ExpireIdleRoomsUseCase(
+        _rooms=rooms,
+        _clock=clock,
+        _realtime_gateway=gateway,
+        _autostart=autostart,
+    )
+    return AppContainer(
+        handle_disconnect=handle_disconnect,
+        create_guest_player=create_guest_player,
+        get_current_player=get_current_player,
+        create_room=create_room,
+        get_room=get_room,
+        delete_room=delete_room,
+        get_leaderboard=get_leaderboard,
+        get_rtc_config=get_rtc_config,
+        join_room=join_room,
+        set_ready=set_ready,
+        process_cursor_move=process_cursor_move,
+        relay_webrtc_signal=relay_webrtc_signal,
+        leave_room=leave_room,
+        handle_reconnect=handle_reconnect,
+        run_match_loop=run_match_loop,
+        handle_heartbeat=handle_heartbeat,
+        expire_idle_rooms=expire_idle_rooms,
+        connections=connections,
+        gateway=gateway,
+        readiness=resources,
+        token_service=tokens,
+        rate_limiter=limiter,
+        clock=clock,
+        rules=rules,
+        lifecycle=(resources, autostart, grace),
     )
 
 

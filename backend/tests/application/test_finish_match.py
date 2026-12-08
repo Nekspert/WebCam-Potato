@@ -6,7 +6,7 @@ import pytest
 from app.application.dto.commands import FinishMatchCommand
 from app.application.dto.read_models import PlayerRecord
 from app.application.dto.realtime import RealtimeEvent, RealtimeEventType
-from app.application.use_cases import FinishMatchUseCase
+from app.application.use_cases import FinishMatchUseCase, RunMatchLoopUseCase
 from app.core.config import GameRulesConfig
 from app.domain.entities import Match, Player, Room
 from app.domain.enums import AvatarMode, RoomState
@@ -188,7 +188,7 @@ async def test_timer_with_winner(
 
 
 @pytest.mark.asyncio
-async def test_timer_draw_calls_update_stats_with_zeroes(
+async def test_timer_draw_records_a_match_without_changing_counters(
     finish_match_use_case: FinishMatchUseCase,
     active_match: Match,
     player_repository: FakePlayerRepository,
@@ -201,7 +201,9 @@ async def test_timer_draw_calls_update_stats_with_zeroes(
     payload = _payload(realtime_gateway, active_match)
     assert payload["winner_id"] is None
     assert payload["draw"] is True
-    assert player_repository.stats_calls == [(alice, 0, 0), (bob, 0, 0)]
+    assert all(
+        player_repository.players[pid].matches_played == 1 for pid in (alice, bob)
+    )
     assert _player_frame(payload, alice)["wins"] == 0
     assert _player_frame(payload, bob)["losses"] == 0
 
@@ -323,29 +325,31 @@ async def test_forfeit_without_player_id_is_rejected_before_claim(
 
 
 @pytest.mark.asyncio
-async def test_stats_failure_keeps_saved_match_and_has_no_retry(
+async def test_profile_read_failure_after_commit_can_retry_without_double_count(
     finish_match_use_case: FinishMatchUseCase,
     active_match: Match,
     match_repository: FakeMatchRepository,
     player_repository: FakePlayerRepository,
     realtime_gateway: FakeRealtimeGateway,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    active_match.score[active_match.player_ids[1]] = 1
-    player_repository.stats_error = RuntimeError("database is down")
+    alice, bob = active_match.player_ids
+    active_match.score[bob] = 1
 
-    with pytest.raises(RuntimeError, match="database is down"):
-        await finish_match_use_case.execute(_command(active_match, "timer"))
+    async def unavailable(player_id):
+        raise RuntimeError("database is down")
 
-    assert len(match_repository.saved) == 1  # saved before stats
-    assert realtime_gateway.broadcasts == []  # frame never sent
+    with monkeypatch.context() as patch:
+        patch.setattr(player_repository, "find_by_id", unavailable)
+        with pytest.raises(RuntimeError, match="database is down"):
+            await finish_match_use_case.execute(_command(active_match, "timer"))
 
-    player_repository.stats_error = None
-    await finish_match_use_case.execute(
-        _command(active_match, "timer")
-    )  # match already claimed
-
-    assert len(match_repository.saved) == 1  # no retry happened
+    assert len(match_repository.saved) == 1
     assert realtime_gateway.broadcasts == []
+
+    await finish_match_use_case.execute(_command(active_match, "timer"))
+    assert len(match_repository.saved) == 1
+    assert _player_frame(_payload(realtime_gateway, active_match), alice)["wins"] == 1
 
 
 @pytest.mark.asyncio
@@ -369,18 +373,29 @@ async def test_broadcast_failure_does_not_roll_back_state(
 
 
 @pytest.mark.asyncio
-async def test_save_failure_loses_the_claimed_match(
+async def test_loop_retries_failed_forfeit_with_its_original_outcome(
+    match_loop_use_case: RunMatchLoopUseCase,
     finish_match_use_case: FinishMatchUseCase,
     active_match: Match,
     match_repository: FakeMatchRepository,
     match_store: FakeMatchStore,
     realtime_gateway: FakeRealtimeGateway,
 ) -> None:
+    alice, bob = active_match.player_ids
     match_repository.save_error = RuntimeError("database is down")
 
     with pytest.raises(RuntimeError, match="database is down"):
-        await finish_match_use_case.execute(_command(active_match, "timer"))
+        await finish_match_use_case.execute(
+            _command(active_match, "forfeit", bob.value)
+        )
 
-    # Known MVP trade-off: the match was claimed and is now lost.
-    assert match_store.get(active_match.room_code) is None
+    assert match_store.get(active_match.room_code) is active_match
+    assert match_repository.saved == []
     assert realtime_gateway.broadcasts == []
+
+    match_repository.save_error = None
+    await match_loop_use_case.execute()
+    payload = _payload(realtime_gateway, active_match)
+    assert payload["reason"] == "forfeit"
+    assert payload["winner_id"] == alice.value
+    assert match_store.get(active_match.room_code) is None

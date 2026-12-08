@@ -1,55 +1,38 @@
-name: Python application
+name: Backend checks
 
-on:
-  push:
-    branches: [ "master", "dev", "backend" ]
-  pull_request:
-    branches: [ "master", "dev", "backend" ]
+on: workflow_call
 
 jobs:
-  test-and-lint:
+  backend:
     runs-on: ubuntu-latest
-
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: webcam_potato_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/webcam_potato_test
+      TEST_REDIS_URL: redis://127.0.0.1:6379/15
     defaults:
       run:
         working-directory: backend
-
     steps:
-      - name: Check out code
-        uses: actions/checkout@v7
-
-      - name: Install poetry
-        run: pipx install poetry
-
-      - name: Set up python 3.12
-        uses: actions/setup-python@v7
+      - uses: actions/checkout@v4
+      - run: pipx install poetry==2.2.1
+      - uses: actions/setup-python@v5
         with:
-          "python-version": "3.12"
-          "cache": "poetry"
-          "cache-dependency-path": backend/poetry.lock
-
-      - name: Install dependencies
-        run: poetry install --with dev --no-interaction
-
-      - name: Cache QA tools internals
-        uses: actions/cache@v6
-        with:
-          "path": |
-                backend/.ruff_cache
-                backend/.mypy_cache
-                backend/.pytest_cache
-          "key": ${{ runner.os }}-qa-cache-${{ github.sha }}
-          "restore-keys": |
-                ${{ runner.os }}-qa-cache-
-
-      - name: Run ruff check
-        run: poetry run ruff check .
-
-      - name: Run ruff format
-        run: poetry run ruff format --check .
-        
-      - name: Run mypy
-        run: poetry run mypy .
-
-      - name: run tests
-        run: poetry run pytest     
+          python-version: "3.12"
+          cache: poetry
+          cache-dependency-path: backend/poetry.lock
+      - run: poetry install --with dev --no-root --no-interaction
+      - run: poetry run ruff check .
+      - run: poetry run ruff format --check .
+      - run: poetry run mypy .
+      - run: poetry run pytest --cov=src --cov-fail-under=60

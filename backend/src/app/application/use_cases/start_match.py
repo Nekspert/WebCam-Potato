@@ -14,8 +14,9 @@ class StartMatchUseCase:
 
     Called by two racing triggers (2× ready via ``SetReadyUseCase`` and the
     autostart deadline, KC-S1), so it is idempotent: a live match in the
-    store makes any repeat call a silent no-op, and ``MatchStore.put``
-    arbitrates which trigger owns the start. The tick loop is not spawned
+    store makes any repeat call a silent no-op. The room revision guards
+    the transition before the winning match becomes visible to the ticker.
+    The tick loop is not spawned
     here — the global ticker picks the match up from ``match_store``.
     """
 
@@ -46,8 +47,8 @@ class StartMatchUseCase:
         match = room.start_match(now=self._clock.now())
         match.start(self._rules, now=self._clock.now())
 
+        await self._rooms.save(room)
         if not self._match_store.put(match):
             return
 
-        await self._rooms.save(room)
         await self._realtime_gateway.broadcast(code, mappings.game_started(match))
