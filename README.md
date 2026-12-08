@@ -2,6 +2,64 @@
 
 Two players use webcam-powered cursors to hit a shared potato. The browser sends input over WebSocket, FastAPI runs the match, and WebRTC carries the camera streams. (Два игрока отбивают картошку курсорами с веб-камерой. Сервер ведёт матч, а WebRTC передаёт видео.)
 
+## Play on two PCs over Wi-Fi (два ПК в одной сети)
+
+Docker запускается только на одном ПК — **хосте**. Команды для одного компьютера публикуют игру на `127.0.0.1:5173`. Чтобы друг смог открыть игру, опубликуйте nginx на Wi-Fi-адресе хоста. Для игры с камерой обоим браузерам нужен доверенный HTTPS. [Требования браузера к камере](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia#security)
+
+1. **Узнайте IPv4 хоста.** В Windows запустите `ipconfig` и возьмите IPv4 адаптера Wi-Fi. Ниже используется пример `192.168.1.10`. Подставьте свой IP в сертификат, конфигурацию и адреса. Оба ПК должны видеть друг друга в сети. Гостевой Wi-Fi может изолировать устройства.
+2. **На хосте выпустите HTTPS-сертификат.** Установите mkcert и выполните команды из корня репозитория в PowerShell. Если играете с аватарами по HTTP, пропустите этот шаг. [Установка mkcert](https://github.com/FiloSottile/mkcert#installation)
+
+   ```powershell
+   New-Item -ItemType Directory -Force ./infrastructure/certs/lan.local
+   mkcert -install
+   mkcert -cert-file ./infrastructure/certs/lan.local/fullchain.pem -key-file ./infrastructure/certs/lan.local/privkey.pem 192.168.1.10
+   mkcert -CAROOT
+   ```
+
+   Передайте другу только `rootCA.pem` из каталога, который напечатала последняя команда. На втором Windows-ПК добавьте его в доверенные корневые сертификаты текущего пользователя командой `certutil -user -addstore Root .\rootCA.pem` из папки с файлом и перезапустите браузер. Храните `rootCA-key.pem` и `privkey.pem` на хосте. [Доверие сертификату на другом устройстве](https://github.com/FiloSottile/mkcert#installing-the-ca-on-other-systems)
+3. **Задайте общий адрес.** Замените соответствующие строки в `backend/.env.local`. На обычной домашней сети оставьте `TURN_ENABLED=false`. Для HTTP с аватарами замените `https` на `http` в обеих строках.
+
+   ```dotenv
+   FRONTEND_URL=https://192.168.1.10:5173
+   CORS_ALLOW_ORIGINS=["https://192.168.1.10:5173"]
+   ```
+
+4. **Создайте `docker-compose.lan.local` в корне репозитория.** Этот локальный файл подключает существующую TLS-конфигурацию nginx и публикует порт 5173 на Wi-Fi-адресе хоста. Нужен Docker Compose 2.24.4 или новее. Для HTTP с аватарами оставьте только `services.web.ports` и замените конечный порт `:443` на `:80`. [Compose override](https://docs.docker.com/reference/compose-file/merge/#replace-value)
+
+   ```yaml
+   services:
+     web:
+       ports: !override
+         - "192.168.1.10:5173:443"
+       volumes:
+         - ./infrastructure/nginx/https.conf:/etc/nginx/game-tls/https.conf:ro
+         - ./infrastructure/certs/lan.local:/etc/nginx/game-certs:ro
+       healthcheck:
+         test: ["CMD", "wget", "-q", "--no-check-certificate", "-O", "/dev/null", "https://127.0.0.1/"]
+   ```
+
+5. **Примените настройки на хосте.** Если стек уже запущен по инструкции ниже, достаточно одной команды. Существующие образы и JWT-ключи используются повторно. При первом запуске сначала соберите образы и сгенерируйте ключи по разделу [«Run locally»](#run-locally-локальный-запуск).
+
+   ```powershell
+   docker compose --env-file backend/.env.local -f docker-compose.yml -f docker-compose.lan.local up -d --wait
+   ```
+
+   Если второй ПК не подключается, разрешите входящий TCP 5173 на хосте для частной сети и проверьте, что Wi-Fi не изолирует клиентов. На роутере пробрасывать порт в интернет не требуется.
+6. **Откройте один адрес на обоих ПК.** Сначала проверьте `https://192.168.1.10:5173/health/ready` (для аватаров по HTTP используйте `http://`). Затем откройте игру по этому же адресу без `/health/ready`. Войдите под разными никами. Для видео включите камеру на экране комнаты **до** её создания или входа. Один игрок создаёт комнату, второй входит по коду или ссылке, затем оба нажимают «Готов».
+
+### Когда Wi-Fi раздаёт телефон
+
+Включите точку доступа на телефоне и подключите к ней **оба ПК**. Телефон раздаёт сеть. Хост игры — ПК с Docker. В шаге 1 возьмите IPv4 адаптера Wi-Fi **на этом ПК после подключения к телефону**. IP телефона обычно указан в `ipconfig` как «Основной шлюз». Если после переподключения IPv4 ПК изменился, обновите его в `backend/.env.local`, в `docker-compose.lan.local` и, для HTTPS, перевыпустите сертификат на новый IP. Затем повторите шаг 5.
+
+После шага 5 откройте `/health/ready` по этому адресу на ПК с Docker. На втором Windows-ПК проверьте доступ к порту, подставив тот же IP. [Проверка TCP-порта в PowerShell](https://learn.microsoft.com/powershell/module/nettcpip/test-netconnection)
+
+```powershell
+Test-NetConnection 192.168.1.10 -Port 5173
+```
+
+- **`TcpTestSucceeded: True`** — продолжайте с шага 6. Для камер по-прежнему нужен HTTPS с доверенным сертификатом на обоих ПК.
+- **`TcpTestSucceeded: False`** — если `/health/ready` открывается на хосте, проверьте входящий TCP 5173 в брандмауэре Windows для активного сетевого профиля. При необходимости разрешите доступ с IP второго ПК. Если точка доступа изолирует подключённые устройства, подключите оба ПК к обычному роутеру без изоляции клиентов или соедините их по Ethernet. Прямой LAN-запуск через такую точку доступа не заработает и в режиме с аватарами.
+
 ## Run locally (локальный запуск)
 
 Use Docker with Linux containers and Compose 2.24.4 or newer. From the repository root, copy `backend/.env.local.example` to `backend/.env.local` on first setup. The template's origin matches the default web port, 5173. (При первой установке скопируйте шаблон. Существующий файл с настройками можно использовать повторно.)
@@ -24,8 +82,6 @@ Open [the game](http://localhost:5173) in two browser profiles, use different ni
 | Host-side development database and Redis | `127.0.0.1:5432`, `127.0.0.1:6379` |
 
 The API applies `alembic upgrade head` at startup, then starts one Uvicorn worker. Match loops and socket connections belong to that process. PostgreSQL keeps results in the `pgdata` volume. Use `docker compose down` to stop the stack and preserve those results. (Миграции применяются перед стартом API. Один worker обслуживает активные комнаты, а PostgreSQL хранит результаты между перезапусками.)
-
-For two devices, give both browsers the same trusted HTTPS origin and set it in `FRONTEND_URL` and `CORS_ALLOW_ORIGINS`. An HTTPS tunnel to the local web port can carry HTTP and WebSocket. Media uses direct ICE candidates or TURN. [LAN setup and camera requirements](docs/api-contract.md#195-пошагово-игра-вдвоём-по-wi-fi-и-в-интернете)
 
 ## Deploy with TLS and TURN (публичный сервер)
 
