@@ -2,63 +2,135 @@
 
 Two players use webcam-powered cursors to hit a shared potato. The browser sends input over WebSocket, FastAPI runs the match, and WebRTC carries the camera streams. (Два игрока отбивают картошку курсорами с веб-камерой. Сервер ведёт матч, а WebRTC передаёт видео.)
 
-## Play on two PCs over Wi-Fi (два ПК в одной сети)
+## Play on two PCs over Wi-Fi (два компьютера в одной сети)
 
-Docker запускается только на одном ПК — **хосте**. Команды для одного компьютера публикуют игру на `127.0.0.1:5173`. Чтобы друг смог открыть игру, опубликуйте nginx на Wi-Fi-адресе хоста. Для игры с камерой обоим браузерам нужен доверенный HTTPS. [Требования браузера к камере](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia#security)
+**Выберите один компьютер для запуска игры.** Пусть ПК A запускает Docker и открывает игру в браузере. ПК B открывает тот же сайт в браузере. Телефон раздаёт Wi-Fi обоим компьютерам. Если у вас две копии репозитория, для этой партии используйте копию на ПК A. У двух запущенных стеков отдельные комнаты, поэтому оба игрока должны подключиться к одному серверу. (Run one game server. Both browsers connect to it.)
 
-1. **Узнайте IPv4 хоста.** В Windows запустите `ipconfig` и возьмите IPv4 адаптера Wi-Fi. Ниже используется пример `192.168.1.10`. Подставьте свой IP в сертификат, конфигурацию и адреса. Оба ПК должны видеть друг друга в сети. Гостевой Wi-Fi может изолировать устройства.
-2. **На хосте выпустите HTTPS-сертификат.** Установите mkcert и выполните команды из корня репозитория в PowerShell. Если играете с аватарами по HTTP, пропустите этот шаг. [Установка mkcert](https://github.com/FiloSottile/mkcert#installation)
+Обычный запуск из раздела ниже публикует игру на `127.0.0.1:5173`, доступном с ПК A. Для двух компьютеров опубликуйте nginx на Wi-Fi-адресе ПК A. **Начните с HTTP и аватаров**, чтобы проверить соединение и сыграть первый матч. Камеры можно включить после настройки HTTPS. [Публикация портов Docker](https://docs.docker.com/engine/network/port-publishing/)
 
-   ```powershell
-   New-Item -ItemType Directory -Force ./infrastructure/certs/lan.local
-   mkcert -install
-   mkcert -cert-file ./infrastructure/certs/lan.local/fullchain.pem -key-file ./infrastructure/certs/lan.local/privkey.pem 192.168.1.10
-   mkcert -CAROOT
-   ```
+### 1. Подключите оба компьютера к телефону и найдите адрес ПК A
 
-   Передайте другу только `rootCA.pem` из каталога, который напечатала последняя команда. На втором Windows-ПК добавьте его в доверенные корневые сертификаты текущего пользователя командой `certutil -user -addstore Root .\rootCA.pem` из папки с файлом и перезапустите браузер. Храните `rootCA-key.pem` и `privkey.pem` на хосте. [Доверие сертификату на другом устройстве](https://github.com/FiloSottile/mkcert#installing-the-ca-on-other-systems)
-3. **Задайте общий адрес.** Замените соответствующие строки в `backend/.env.local`. На обычной домашней сети оставьте `TURN_ENABLED=false`. Для HTTP с аватарами замените `https` на `http` в обеих строках.
+Включите точку доступа на телефоне. Подключите оба ПК к её Wi-Fi и выполните команду для своей системы **на ПК A**.
 
-   ```dotenv
-   FRONTEND_URL=https://192.168.1.10:5173
-   CORS_ALLOW_ORIGINS=["https://192.168.1.10:5173"]
-   ```
+| Система хоста | Как узнать IPv4 |
+|---|---|
+| Windows | В PowerShell выполните `ipconfig`. Возьмите «IPv4-адрес» в разделе адаптера Wi-Fi. |
+| macOS | В Terminal выполните `networksetup -listallhardwareports`. Найдите `Device` в разделе Wi-Fi. Если это `en0`, выполните `ipconfig getifaddr en0`. Для другого интерфейса подставьте его имя. |
+| Linux | В терминале выполните `ip -br -4 addr show`. Найдите интерфейс Wi-Fi, например `wlp2s0`. Если указано `192.168.43.101/24`, IPv4 — `192.168.43.101`. |
 
-4. **Создайте `docker-compose.lan.local` в корне репозитория.** Этот локальный файл подключает существующую TLS-конфигурацию nginx и публикует порт 5173 на Wi-Fi-адресе хоста. Нужен Docker Compose 2.24.4 или новее. Для HTTP с аватарами оставьте только `services.web.ports` и замените конечный порт `:443` на `:80`. [Compose override](https://docs.docker.com/reference/compose-file/merge/#replace-value)
+Дальше для примера используется `192.168.1.10`. Подставляйте **IPv4 ПК A**, полученный после подключения к телефону. Адрес телефона в поле «Основной шлюз» ведёт к точке доступа. [Команда macOS](https://knowledge.broadcom.com/external/article/381804/how-to-determine-which-network-connectio.html) · [Команда Linux](https://man7.org/linux/man-pages/man8/ip.8.html)
 
-   ```yaml
-   services:
-     web:
-       ports: !override
-         - "192.168.1.10:5173:443"
-       volumes:
-         - ./infrastructure/nginx/https.conf:/etc/nginx/game-tls/https.conf:ro
-         - ./infrastructure/certs/lan.local:/etc/nginx/game-certs:ro
-       healthcheck:
-         test: ["CMD", "wget", "-q", "--no-check-certificate", "-O", "/dev/null", "https://127.0.0.1/"]
-   ```
+### 2. Подготовьте Docker и настройки на ПК A
 
-5. **Примените настройки на хосте.** Если стек уже запущен по инструкции ниже, достаточно одной команды. Существующие образы и JWT-ключи используются повторно. При первом запуске сначала соберите образы и сгенерируйте ключи по разделу [«Run locally»](#run-locally-локальный-запуск).
+Запустите Docker Desktop на Windows или macOS, либо Docker Engine на Linux. Нужны Linux-контейнеры и Docker Compose 2.24.4 или новее. Откройте терминал **в корне репозитория**, рядом с `docker-compose.yml`, и выполните `docker compose version`.
 
-   ```powershell
-   docker compose --env-file backend/.env.local -f docker-compose.yml -f docker-compose.lan.local up -d --wait
-   ```
+Если `backend/.env.local` уже есть, переходите к редактированию. При первом запуске создайте файл из шаблона.
 
-   Если второй ПК не подключается, разрешите входящий TCP 5173 на хосте для частной сети и проверьте, что Wi-Fi не изолирует клиентов. На роутере пробрасывать порт в интернет не требуется.
-6. **Откройте один адрес на обоих ПК.** Сначала проверьте `https://192.168.1.10:5173/health/ready` (для аватаров по HTTP используйте `http://`). Затем откройте игру по этому же адресу без `/health/ready`. Войдите под разными никами. Для видео включите камеру на экране комнаты **до** её создания или входа. Один игрок создаёт комнату, второй входит по коду или ссылке, затем оба нажимают «Готов».
-
-### Когда Wi-Fi раздаёт телефон
-
-Включите точку доступа на телефоне и подключите к ней **оба ПК**. Телефон раздаёт сеть. Хост игры — ПК с Docker. В шаге 1 возьмите IPv4 адаптера Wi-Fi **на этом ПК после подключения к телефону**. IP телефона обычно указан в `ipconfig` как «Основной шлюз». Если после переподключения IPv4 ПК изменился, обновите его в `backend/.env.local`, в `docker-compose.lan.local` и, для HTTPS, перевыпустите сертификат на новый IP. Затем повторите шаг 5.
-
-После шага 5 откройте `/health/ready` по этому адресу на ПК с Docker. На втором Windows-ПК проверьте доступ к порту, подставив тот же IP. [Проверка TCP-порта в PowerShell](https://learn.microsoft.com/powershell/module/nettcpip/test-netconnection)
+**Windows PowerShell**
 
 ```powershell
-Test-NetConnection 192.168.1.10 -Port 5173
+if (-not (Test-Path backend/.env.local)) {
+    Copy-Item backend/.env.local.example backend/.env.local
+}
 ```
 
-- **`TcpTestSucceeded: True`** — продолжайте с шага 6. Для камер по-прежнему нужен HTTPS с доверенным сертификатом на обоих ПК.
-- **`TcpTestSucceeded: False`** — если `/health/ready` открывается на хосте, проверьте входящий TCP 5173 в брандмауэре Windows для активного сетевого профиля. При необходимости разрешите доступ с IP второго ПК. Если точка доступа изолирует подключённые устройства, подключите оба ПК к обычному роутеру без изоляции клиентов или соедините их по Ethernet. Прямой LAN-запуск через такую точку доступа не заработает и в режиме с аватарами.
+**macOS или Linux**
+
+```sh
+test -f backend/.env.local || cp backend/.env.local.example backend/.env.local
+```
+
+В `backend/.env.local` замените следующие строки. Они задают общий адрес и ссылку-приглашение.
+
+```dotenv
+FRONTEND_URL=http://192.168.1.10:5173
+CORS_ALLOW_ORIGINS=["http://192.168.1.10:5173"]
+TURN_ENABLED=false
+```
+
+### 3. Опубликуйте сайт на Wi-Fi-адресе ПК A
+
+В корне репозитория на ПК A создайте файл `docker-compose.lan.local`. В Windows проверьте, что редактор сохранил файл именно с этим именем. Укажите свой IP. `!override` заменяет стандартную привязку nginx к `127.0.0.1`. [Перезапись параметров Compose](https://docs.docker.com/reference/compose-file/merge/#replace-value)
+
+```yaml
+services:
+  web:
+    ports: !override
+      - "192.168.1.10:5173:80"
+```
+
+Если вы уже собирали образы и генерировали JWT-ключи, переходите к запуску ниже. При первом запуске выполните эти команды. Вторая команда нужна один раз, когда пары ключей в `backend/certs/` ещё нет. Команды одинаковы в PowerShell, Bash и Zsh.
+
+```sh
+docker compose --env-file backend/.env.local -f docker-compose.yml build api web
+docker compose --env-file backend/.env.local -f docker-compose.yml run --rm --no-deps --user 0:0 -v "./backend/certs:/app/certs" api sh -ec 'python scripts/generate_keys.py && chown 10001 /app/certs/jwt_private.pem'
+```
+
+Запустите или обновите существующий стек на ПК A.
+
+```sh
+docker compose --env-file backend/.env.local -f docker-compose.yml -f docker-compose.lan.local up -d --wait
+docker compose --env-file backend/.env.local -f docker-compose.yml -f docker-compose.lan.local ps
+```
+
+### 4. Откройте игру на двух компьютерах
+
+1. На ПК A откройте `http://192.168.1.10:5173/health/ready`. Ожидается ответ со статусом `ok` и проверками `postgres` и `redis`.
+2. На ПК B откройте **тот же адрес**. Когда проверка доступна с обоих ПК, откройте на обоих `http://192.168.1.10:5173/`. На ПК B достаточно браузера.
+3. Введите разные ники. Игрок на ПК A создаёт комнату и отправляет ссылку или код. Игрок на ПК B входит в эту комнату. Оба отмечают готовность в лобби. Игра по LAN-адресу через HTTP использует аватары. [Доступ браузера к камере](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia#security)
+
+### Если сайт открывается на ПК A, но не на ПК B
+
+С ПК B проверьте доступ к порту хоста, подставив его IPv4.
+
+| Система второго ПК | Команда | Признак успеха |
+|---|---|---|
+| Windows PowerShell | `Test-NetConnection 192.168.1.10 -Port 5173` | `TcpTestSucceeded: True` |
+| macOS или Linux | `nc -vz 192.168.1.10 5173` | TCP-соединение установлено. Если `nc` отсутствует, откройте `/health/ready` в браузере. |
+
+При неудаче проверьте, что оба ПК подключены к точке доступа телефона, IPv4 ПК A совпадает с файлом Compose, а брандмауэр хоста пропускает входящие соединения от ПК B к TCP 5173. В Windows проверьте правила для активного сетевого профиля. В macOS проверьте, что брандмауэр разрешает входящие соединения Docker Desktop. В Linux проверьте правила хоста для порта, опубликованного Docker. [Проверка TCP в PowerShell](https://learn.microsoft.com/powershell/module/nettcpip/test-netconnection)
+
+Если хост доступен себе и брандмауэр пропускает подключение, но второй ПК всё равно не видит порт, точка доступа может изолировать Wi-Fi-клиентов. Используйте сеть, в которой клиенты видят друг друга, или подключите компьютеры по Ethernet. Если телефон выдал ПК A новый IP, обновите его в `backend/.env.local` и `docker-compose.lan.local`, затем повторите запуск. Для HTTPS также выпустите сертификат на новый IP.
+
+### 5. Включите камеры через HTTPS
+
+После успешной игры по HTTP выпустите сертификат для IP хоста. Установите mkcert на ПК A. На macOS можно использовать `brew install mkcert`, на Windows — `choco install mkcert`, на Linux — пакет своего дистрибутива или готовый бинарник. Для браузерного хранилища сертификатов Linux может потребоваться `libnss3-tools` в Debian/Ubuntu или `nss-tools` в Fedora. [Установка mkcert](https://github.com/FiloSottile/mkcert#installation)
+
+**На ПК A** из корня репозитория создайте папку для сертификатов. В PowerShell используйте `New-Item -ItemType Directory -Force ./infrastructure/certs/lan.local`. В macOS и Linux используйте `mkdir -p ./infrastructure/certs/lan.local`. Затем выполните команды с вашим IP.
+
+```sh
+mkcert -install
+mkcert -cert-file ./infrastructure/certs/lan.local/fullchain.pem -key-file ./infrastructure/certs/lan.local/privkey.pem 192.168.1.10
+mkcert -CAROOT
+```
+
+Передайте на ПК B только `rootCA.pem` из каталога, который напечатала последняя команда. Храните `rootCA-key.pem` и `privkey.pem` на ПК A. На ПК B установите доверие к CA и перезапустите браузер. [Импорт CA на втором устройстве](https://github.com/FiloSottile/mkcert#installing-the-ca-on-other-systems)
+
+- **Windows** — в PowerShell из папки с полученным файлом выполните `certutil -user -addstore Root .\rootCA.pem`.
+- **macOS или Linux** — установите mkcert. Поместите полученный `rootCA.pem` в отдельную папку, откройте в ней терминал и выполните `CAROOT="$PWD" mkcert -install`.
+
+На ПК A замените `http` на `https` в обеих строках адреса в `backend/.env.local`.
+
+```dotenv
+FRONTEND_URL=https://192.168.1.10:5173
+CORS_ALLOW_ORIGINS=["https://192.168.1.10:5173"]
+```
+
+Замените содержимое `docker-compose.lan.local` на следующий вариант, подставив тот же IP.
+
+```yaml
+services:
+  web:
+    ports: !override
+      - "192.168.1.10:5173:443"
+    volumes:
+      - ./infrastructure/nginx/https.conf:/etc/nginx/game-tls/https.conf:ro
+      - ./infrastructure/certs/lan.local:/etc/nginx/game-certs:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--no-check-certificate", "-O", "/dev/null", "https://127.0.0.1/"]
+```
+
+Снова выполните `docker compose --env-file backend/.env.local -f docker-compose.yml -f docker-compose.lan.local up -d --wait` на ПК A. На обоих ПК откройте `https://192.168.1.10:5173/` без предупреждения о сертификате. На экране комнаты нажмите **«Включить веб-камеру»** и разрешите доступ **до** создания комнаты или входа в неё. Если матч работает, а видео соперника не появляется, проверьте разрешение камеры у обоих игроков и возможность прямого WebRTC-соединения в сети телефона. [Камеры и WebRTC в LAN](docs/api-contract.md#195-пошагово-игра-вдвоём-по-wi-fi-и-в-интернете)
 
 ## Run locally (локальный запуск)
 
