@@ -30,7 +30,18 @@ export default function App() {
   const [nickname, setNickname] = useState('');
   const [roomCode, setRoomCode] = useState(inviteCode);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [notice, setNotice] = useState(null);
+  const setError = useCallback((message, { autoDismiss = false } = {}) => {
+    setNotice(message ? { message, autoDismiss } : null);
+  }, []);
+
+  useEffect(() => {
+    if (!notice?.autoDismiss) return;
+    const timer = window.setTimeout(() => {
+      setNotice(current => current === notice ? null : current);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const connectionRef = useRef(null);
   const authRef = useRef(null);
   const streamRef = useRef(null);
@@ -190,11 +201,18 @@ export default function App() {
   async function toggleCamera() {
     setError('');
     if (cameraStream) { stopMedia(); return; }
+    if (!window.isSecureContext) {
+      setError('Для веб-камеры открой игру по HTTPS и разреши доступ к камере.', { autoDismiss: true });
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
       setCameraStream(stream); streamRef.current = stream;
     } catch (cause) {
-      setError(cause.name === 'NotAllowedError' ? 'Разреши доступ к камере в браузере или выбери режим с аватаром.' : 'Камера недоступна. Проверь подключение и разрешения браузера.');
+      const message = cause.name === 'NotAllowedError'
+        ? 'Разреши доступ к камере в браузере или выбери режим с аватаром.'
+        : 'Камера недоступна. Проверь подключение и разрешения браузера.';
+      setError(message, { autoDismiss: true });
     }
   }
 
@@ -248,7 +266,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#171221] text-[#f7f2ff] selection:bg-fuchsia-300/30">
       {screen !== 'nickname' && <Header username={profile?.username} />}
-      {error && <div className="fixed bottom-5 left-1/2 z-50 flex w-[min(92vw,560px)] -translate-x-1/2 items-center justify-between gap-4 rounded-xl border border-rose-300/20 bg-[#2a1d32] px-4 py-3 text-sm text-rose-100 shadow-2xl"><span>{error}</span><button onClick={() => setError('')} className="text-rose-200">×</button></div>}
+      {notice && <div className="fixed bottom-5 left-1/2 z-50 flex w-[min(92vw,560px)] -translate-x-1/2 items-center justify-between gap-4 rounded-xl border border-rose-300/20 bg-[#2a1d32] px-4 py-3 text-sm text-rose-100 shadow-2xl"><span role="alert">{notice.message}</span><button onClick={() => setError('')} aria-label="Закрыть сообщение" className="text-rose-200">×</button></div>}
       {screen === 'nickname' && <NicknameScreen nickname={nickname} setNickname={setNickname} onSubmit={doLogin} busy={busy} />}
       {screen === 'home' && <HomeScreen username={profile?.username} cameraStream={cameraStream} onCamera={toggleCamera} onPlay={() => setScreen('rooms')} onLeaderboard={loadLeaderboard} />}
       {screen === 'rooms' && <RoomScreen roomCode={roomCode} setRoomCode={setRoomCode} cameraStream={cameraStream} onCamera={toggleCamera} onCreate={createRoom} onJoin={joinRoom} onBack={() => setScreen('home')} busy={busy} />}
