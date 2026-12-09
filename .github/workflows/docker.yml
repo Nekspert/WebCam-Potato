@@ -16,11 +16,15 @@ jobs:
   compose:
     needs: [backend, frontend]
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        players: [2, 3]
     steps:
       - uses: actions/checkout@v4
       - name: Validate local Compose
         run: |
           cp backend/.env.local.example backend/.env.local
+          printf '\nGAME_MAX_PLAYERS=%s\n' '${{ matrix.players }}' >> backend/.env.local
           docker compose config --quiet
       - name: Validate production overlay
         env:
@@ -35,7 +39,7 @@ jobs:
       - name: Build and start local stack
         run: |
           docker compose build api web
-          docker compose run --rm --no-deps --user 0:0 -v "$PWD/backend/certs:/app/certs" api sh -ec 'python scripts/generate_keys.py && chown 10001 /app/certs/jwt_private.pem'
+          docker compose run --rm --no-deps --user 0:0 -v "$PWD/backend/certs:/keys:rw" api sh -ec 'JWT_KEYS_DIR=/keys python scripts/generate_keys.py && chown 10001 /keys/jwt_private.pem'
           docker compose up --wait --wait-timeout 120
       - name: Check HTTP and WebSocket through nginx
         run: docker compose exec -T api python - < .github/scripts/compose_smoke.py

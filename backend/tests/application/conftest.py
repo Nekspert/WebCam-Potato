@@ -221,7 +221,7 @@ def game_rules() -> GameRulesConfig:
         rooms_per_minute=3,
         guest_auth_per_minute=4,
         room_lookup_per_minute=5,
-        max_players=4,
+        max_players=3,
     )
 
 
