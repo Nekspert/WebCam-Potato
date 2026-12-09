@@ -26,35 +26,40 @@ function emit(roomCode, type, data, except) {
 
 function roomPayload(room) {
   return {
-    room_code: room.room_code, status: room.status, max_players: 2,
+    room_code: room.room_code, status: room.status, max_players: 3,
     players: room.players.map(p => ({ player_id: p.player_id, username: p.username, ready: p.ready })),
     host_player_id: room.host_player_id, created_at: room.created_at, expires_at: room.expires_at,
   };
 }
 
 function gameGeometry(room) {
-  const a = room.players[0].player_id;
-  const b = room.players[1].player_id;
+  const playerCount = room.players.length;
+  const sectors = room.players.map((player, index) => {
+    const start = index * 360 / playerCount;
+    const end = (index + 1) * 360 / playerCount;
+    const angle = (start + end) / 2 * Math.PI / 180;
+    return {
+      player_id: player.player_id, start_angle_deg: start, end_angle_deg: end,
+      basket: { center: { x: .5 + .5 * Math.cos(angle), y: .5 + .5 * Math.sin(angle) }, radius: .12 },
+    };
+  });
   return {
-    players: 2,
+    players: playerCount,
     arena: { shape: 'circle', center: { x: .5, y: .5 }, radius: .5 },
-    sectors: [
-      { player_id: a, start_angle_deg: 0, end_angle_deg: 180, basket: { center: { x: .5, y: 1 }, radius: .08 } },
-      { player_id: b, start_angle_deg: 180, end_angle_deg: 360, basket: { center: { x: .5, y: 0 }, radius: .08 } },
-    ],
+    sectors,
     ball_radius: .035, cursor_radius: .055,
   };
 }
 
 function beginMockMatch(room) {
-  if (room.match || room.players.length !== 2 || !room.players.every(p => p.ready)) return;
+  if (room.match || room.players.length !== 3 || !room.players.every(p => p.ready)) return;
   if (room.startTimer) window.clearTimeout(room.startTimer);
   room.matchPreparing = true;
   room.startTimer = window.setTimeout(() => startMockMatch(room), 3000);
 }
 
 function startMockMatch(room) {
-  if (room.match || room.players.length !== 2 || !room.players.every(p => p.ready)) return;
+  if (room.match || room.players.length !== 3 || !room.players.every(p => p.ready)) return;
   room.startTimer = null;
   room.matchPreparing = false;
   room.status = 'running';
@@ -64,7 +69,10 @@ function startMockMatch(room) {
     match_id: matchId, geometry, seq: 0, t: 0, started: performance.now(),
     potato: { x: .5, y: .5, vx: .34, vy: -.37 },
     score: Object.fromEntries(room.players.map(p => [p.player_id, 0])),
-    cursors: Object.fromEntries(room.players.map((p, i) => [p.player_id, i === 0 ? { x: .5, y: .75 } : { x: .5, y: .25 }])),
+    cursors: Object.fromEntries(geometry.sectors.map(sector => {
+      const angle = (sector.start_angle_deg + sector.end_angle_deg) / 2 * Math.PI / 180;
+      return [sector.player_id, { x: .5 + .275 * Math.cos(angle), y: .5 + .275 * Math.sin(angle) }];
+    })),
     cursorVelocities: Object.fromEntries(room.players.map(p => [p.player_id, { vx: 0, vy: 0 }])),
     cursorInputAt: Object.fromEntries(room.players.map(p => [p.player_id, performance.now()])),
   };
@@ -149,7 +157,7 @@ function finishMatch(room) {
   const match = room.match;
   if (!match) return;
   window.clearInterval(match.timer);
-  const draw = match.score[room.players[0].player_id] === match.score[room.players[1].player_id];
+  const draw = new Set(Object.values(match.score)).size === 1;
   const winner = draw ? null : room.players.reduce((a, b) => match.score[a.player_id] < match.score[b.player_id] ? a : b).player_id;
   for (const player of room.players) {
     player.wins = (player.wins || 0) + (winner === player.player_id ? 1 : 0);
@@ -175,7 +183,7 @@ function connectRoom({ roomCode, token, avatarMode, onEvent, onClose }) {
         if (room.status !== 'waiting') { onEvent('error', { code: 'ROOM_CLOSED', message: 'Комната закрыта.', details: {} }); return false; }
         let member = room.players.find(p => p.player_id === player.player_id);
         if (!member) {
-          if (room.players.length >= 2) { onEvent('error', { code: 'ROOM_FULL', message: 'В комнате уже два игрока.', details: {} }); return false; }
+          if (room.players.length >= 3) { onEvent('error', { code: 'ROOM_FULL', message: 'В комнате уже три игрока.', details: {} }); return false; }
           member = { ...player, ready: false, avatar_mode: data.avatar_mode };
           room.players.push(member);
           emit(code, 'player_joined', { player_id: member.player_id, username: member.username, avatar_mode: member.avatar_mode }, this);
@@ -224,17 +232,19 @@ function connectRoom({ roomCode, token, avatarMode, onEvent, onClose }) {
     },
     addDemoOpponent() {
       const room = rooms.get(code);
-      if (!room || room.players.length > 1 || this.closed) return;
-      const opponent = { player_id: uuid(), username: 'Алексей', ready: false, avatar_mode: 'avatar', wins: 3, losses: 2 };
+      if (!room || room.players.length >= 3 || this.closed) return;
+      const opponent = { player_id: uuid(), username: room.players.length === 1 ? 'Алексей' : 'Мария', ready: false, avatar_mode: 'avatar', wins: 3, losses: 2 };
       room.players.push(opponent);
       emit(code, 'player_joined', { player_id: opponent.player_id, username: opponent.username, avatar_mode: 'avatar' });
     },
     readyDemoOpponent() {
       const room = rooms.get(code);
-      const opponent = room?.players.find(p => p.player_id !== player.player_id);
-      if (!opponent) return;
-      opponent.ready = true;
-      emit(code, 'ready_changed', { player_id: opponent.player_id, ready: true });
+      const opponents = room?.players.filter(p => p.player_id !== player.player_id);
+      if (!opponents?.length) return;
+      for (const opponent of opponents) {
+        opponent.ready = true;
+        emit(code, 'ready_changed', { player_id: opponent.player_id, ready: true });
+      }
       beginMockMatch(room);
     },
     finishDemo() { finishMatch(rooms.get(code)); },

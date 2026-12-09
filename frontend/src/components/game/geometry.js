@@ -1,4 +1,4 @@
-export const palette = ['#db9cf2', '#c48cd9'];
+export const palette = ['#db9cf2', '#c48cd9', '#8ba6ff'];
 
 export function sectorPath(sector) {
   const span = (sector.end_angle_deg - sector.start_angle_deg + 360) % 360 || 360;

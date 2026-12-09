@@ -323,7 +323,7 @@ Content-Type: application/json
   "room_code": "A7K2",
   "host_player_id": "0f2a3c1e-...",
   "status": "waiting",
-  "max_players": 2,
+  "max_players": 3,
   "players": [ { "player_id": "0f2a3c1e-...", "username": "Timur", "ready": false } ],
   "created_at": "2026-09-16T14:20:30Z",
   "expires_at": "2026-09-16T14:26:30Z",
@@ -345,7 +345,7 @@ Authorization: Bearer <token>   # опционально для просмотр
 {
   "room_code": "A7K2",
   "status": "waiting",
-  "max_players": 2,
+  "max_players": 3,
   "players": [
     { "player_id": "0f2a3c1e-...", "username": "Timur", "ready": false }
   ],

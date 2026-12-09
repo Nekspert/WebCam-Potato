@@ -261,7 +261,7 @@ class GameRulesConfig(Settings):
     model_config = _settings_config("GAME_")
 
     autostart: int = Field(default=3, ge=0)
-    max_players: int = Field(default=2, ge=2)
+    max_players: int = Field(default=3, ge=2)
     match_duration: int = Field(default=90, ge=1)
     room_existing_timeout: int = Field(default=360, ge=0)
     rooms_per_minute: int = Field(default=5, ge=1)
@@ -282,7 +282,7 @@ class GameRulesConfig(Settings):
     arena_radius: float = Field(default=0.5, gt=0)
     potato_radius: float = Field(default=0.035, gt=0)
     cursor_radius: float = Field(default=0.055, gt=0)
-    basket_radius: float = Field(default=0.08, gt=0)
+    basket_radius: float = Field(default=0.12, gt=0)
 
     potato_base_speed: float = Field(default=0.5, gt=0)
     potato_max_speed: float = Field(default=1.5, gt=0)

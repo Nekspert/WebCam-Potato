@@ -15,13 +15,20 @@ export function GameScreen({ room, geometry, players, self, gameState, goalFlash
   const sectors = geometry?.sectors || [];
   const arena = geometry?.arena || { center: { x: .5, y: .5 }, radius: .5 };
   const ownSector = sectors.find(s => s.player_id === self?.player_id) || sectors[0];
-  // Keep the local player's goal at the bottom of their screen, regardless of seat.
-  const rotateView = Boolean(ownSector && ownSector.basket.center.y < arena.center.y);
-  const orientPoint = point => rotateView ? { x: 1 - point.x, y: 1 - point.y } : point;
-  const displaySectors = rotateView ? sectors.map(sector => ({
+  // Rotate each player's view so their goal is always at the bottom.
+  const basketAngle = ownSector ? Math.atan2(ownSector.basket.center.y - arena.center.y, ownSector.basket.center.x - arena.center.x) * 180 / Math.PI : 90;
+  const viewRotation = 90 - basketAngle;
+  const rotatePoint = (point, degrees) => {
+    const radians = degrees * Math.PI / 180;
+    const dx = point.x - arena.center.x, dy = point.y - arena.center.y;
+    return { x: arena.center.x + dx * Math.cos(radians) - dy * Math.sin(radians), y: arena.center.y + dx * Math.sin(radians) + dy * Math.cos(radians) };
+  };
+  const orientPoint = point => rotatePoint(point, viewRotation);
+  const worldPoint = point => rotatePoint(point, -viewRotation);
+  const displaySectors = viewRotation ? sectors.map(sector => ({
     ...sector,
-    start_angle_deg: (sector.start_angle_deg + 180) % 360,
-    end_angle_deg: (sector.end_angle_deg + 180) % 360,
+    start_angle_deg: (sector.start_angle_deg + viewRotation + 360) % 360,
+    end_angle_deg: (sector.end_angle_deg + viewRotation + 360) % 360,
     basket: { ...sector.basket, center: orientPoint(sector.basket.center) },
   })) : sectors;
   const initialCursor = useMemo(() => {
@@ -42,7 +49,7 @@ export function GameScreen({ room, geometry, players, self, gameState, goalFlash
     const onMove = event => {
       const rect = arenaRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const desired = orientPoint({ x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height });
+      const desired = worldPoint({ x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height });
       desiredCursorRef.current = constrainCursor(desired, ownSector, arena, geometry?.cursor_radius || .055);
     };
     window.addEventListener('pointermove', onMove);
@@ -75,9 +82,6 @@ export function GameScreen({ room, geometry, players, self, gameState, goalFlash
   }, [arena, connection, geometry?.cursor_radius, ownSector]);
 
   const score = smooth?.score || gameState?.score || {};
-  const myScore = score[self?.player_id] ?? 0;
-  const enemy = players.find(p => p.player_id !== self?.player_id);
-  const enemyScore = score[enemy?.player_id] ?? 0;
   const timeLeft = Math.ceil(smooth?.remaining_sec ?? 90);
   const displayPlayers = (smooth?.players || gameState?.players || players).map(player => {
     const sector = sectors.find(item => item.player_id === player.player_id);
@@ -89,7 +93,7 @@ export function GameScreen({ room, geometry, players, self, gameState, goalFlash
   });
   const displayPotato = smooth?.potato ? orientPoint(smooth.potato) : null;
 
-  return <main className="game-screen mx-auto w-[min(1000px,92vw)] py-8"><div className="game-potato-backdrop" aria-hidden="true">{Array.from({ length: 12 }, (_, index) => <span key={index} className={`background-potato background-potato-${index + 1}`}>🥔</span>)}</div><div className="flex items-center justify-between"><div><Eyebrow>МАТЧ · КОМНАТА {room?.room_code || ''}</Eyebrow><h1 className="text-2xl font-extrabold md:text-3xl">Горячая картошка</h1></div><div className="text-right"><small className="font-mono text-[9px] tracking-widest text-white/45">ОСТАЛОСЬ</small><b className="mt-1 block font-mono text-xl">{String(Math.floor(timeLeft / 60)).padStart(2, '0')}:{String(timeLeft % 60).padStart(2, '0')}</b></div></div><div className="mx-auto my-6 flex w-full max-w-[660px] items-center justify-between"><div className="flex items-center gap-2 text-xs"><PlayerAvatar player={self} stream={cameraStream}/>{self?.username}</div><div className="grid grid-cols-[30px_15px_30px] text-center font-mono"><b className="text-xl">{myScore}</b><i className="not-italic text-white/40">:</i><b className="text-xl">{enemyScore}</b><small className="col-span-3 text-[9px] tracking-widest text-white/45">ПРОМАХИ</small></div><div className="flex items-center gap-2 text-xs">{enemy?.username || 'Соперник'}<PlayerAvatar player={enemy} stream={remoteStreams[enemy?.player_id]}/></div></div><section className="grid place-items-center"><div ref={arenaRef} className="arena">{displaySectors.map((sector, index) => <svg key={sector.player_id} className="sector-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path d={sectorPath(sector)} fill={palette[index % palette.length]} />{goalFlash?.playerId === sector.player_id && <path key={goalFlash.sequence} d={sectorPath(sector)} className="goal-flash" />}</svg>)}<div className="absolute inset-0 rounded-full border border-[#f4d8ff] pointer-events-none" />{displaySectors.map((sector, index) => {
+  return <main className="game-screen mx-auto w-[min(1000px,92vw)] py-8"><div className="game-potato-backdrop" aria-hidden="true">{Array.from({ length: 12 }, (_, index) => <span key={index} className={`background-potato background-potato-${index + 1}`}>🥔</span>)}</div><div className="flex items-center justify-between"><div><Eyebrow>МАТЧ · КОМНАТА {room?.room_code || ''}</Eyebrow><h1 className="text-2xl font-extrabold md:text-3xl">Горячая картошка</h1></div><div className="text-right"><small className="font-mono text-[9px] tracking-widest text-white/45">ОСТАЛОСЬ</small><b className="mt-1 block font-mono text-xl">{String(Math.floor(timeLeft / 60)).padStart(2, '0')}:{String(timeLeft % 60).padStart(2, '0')}</b></div></div><div className="mx-auto my-6 flex w-full max-w-[760px] items-center justify-center gap-3">{players.map(player => <div key={player.player_id} className="flex min-w-0 items-center gap-2 rounded-full border border-white/10 bg-[#211a2e] px-3 py-2 text-xs"><PlayerAvatar player={player} stream={player.player_id === self?.player_id ? cameraStream : remoteStreams[player.player_id]}/><span className="max-w-24 truncate">{player.username}</span><b className="font-mono text-[#c4f76b]">{score[player.player_id] ?? 0}</b></div>)}</div><section className="grid place-items-center"><div ref={arenaRef} className="arena">{displaySectors.map((sector, index) => <svg key={sector.player_id} className="sector-svg" viewBox="0 0 100 100" preserveAspectRatio="none"><path d={sectorPath(sector)} fill={palette[index % palette.length]} />{goalFlash?.playerId === sector.player_id && <path key={goalFlash.sequence} d={sectorPath(sector)} className="goal-flash" />}</svg>)}<div className="absolute inset-0 rounded-full border border-[#f4d8ff] pointer-events-none" />{displaySectors.map((sector, index) => {
   const dx = sector.basket.center.x - arena.center.x;
   const dy = sector.basket.center.y - arena.center.y;
   const distance = Math.hypot(dx, dy) || 1;
