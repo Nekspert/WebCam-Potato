@@ -1,0 +1,24 @@
+# Extra HTTPS frontend for camera access on a LAN.
+#
+# Usage:
+#   docker compose --env-file backend/.env.local \
+#     -f docker-compose.yml -f docker-compose.camera.yml \
+#     up -d --wait web web-https
+#
+# Certificates are read from infrastructure/certs/camera.local/ by default.
+# That directory is gitignored: never commit private keys.
+services:
+  web-https:
+    extends:
+      file: docker-compose.yml
+      service: web
+    ports: !override
+      - "${LOCAL_WEB_BIND:-127.0.0.1}:${CAMERA_WEB_PORT:-5443}:443"
+    volumes:
+      - ./infrastructure/nginx/https.conf:/etc/nginx/game-tls/https.conf:ro
+      - ${CAMERA_TLS_DIR:-./infrastructure/certs/camera.local}:/etc/nginx/game-certs:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--no-check-certificate", "-O", "/dev/null", "https://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5

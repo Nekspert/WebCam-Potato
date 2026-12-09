@@ -22,6 +22,7 @@ webcam-potato/
 │
 ├── docker-compose.yml            # локальный режим (§14.3)
 ├── docker-compose.prod.yml       # overlay прод-режима (§14.4)
+├── docker-compose.camera.yml     # HTTPS-overlay для камер в LAN
 ├── docker-compose.override.yml   # локальные удобства, не в Git (§14.1)
 ├── .gitignore
 └── README.md
@@ -1242,6 +1243,7 @@ token → WebSocket / REST
 ```text
 docker-compose.yml                 # базовый, локальный режим (APP_ENV=local)
 docker-compose.prod.yml            # overlay поверх базового, прод (APP_ENV=prod)
+docker-compose.camera.yml          # HTTPS-overlay для камер в локальной сети
 docker-compose.override.yml        # локальные авто-удобства, НЕ коммитится (.gitignore)
 
 backend/Dockerfile                 # ровно один Dockerfile на пакет
