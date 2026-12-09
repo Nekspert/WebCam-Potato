@@ -1,25 +1,32 @@
 @startuml
-!pragma layout smetana
 skinparam shadowing false
-skinparam linetype polyline
-[*] --> Nick
-state "Вход по нику" as Nick
-state "Главная" as Home
-state "Создать / войти" as Rooms
-state "Лобби" as Lobby
-state "Матч" as Game
-state "Результат" as Result
-state "Таблица лидеров" as Leaders
-Nick --> Home : Вход
-Nick --> Rooms : Вход по /join/{код}
-Home --> Rooms : Играть
-Rooms --> Home : На главную
-Rooms --> Lobby : Создание или вход
-Lobby --> Game : game_started
-Lobby --> Home : Выход / room_closed
-Game --> Result : match_finished
-Game --> Home : Выход / room_closed
-Result --> Home : В главное меню
-Home --> Leaders : Таблица лидеров
-Leaders --> Home : На главную
+skinparam defaultFontName "Segoe UI"
+skinparam state {
+  BackgroundColor #F7F2FF
+  BorderColor #6B4E8A
+  FontColor #1D2735
+}
+skinparam ArrowColor #4A3B63
+
+state "1. Вход по нику" as Nick
+state "2. Главный экран" as Home
+state "3. Создать / войти" as Rooms
+state "4. Лобби" as Lobby
+state "5. Матч" as Game
+state "6. Результат" as Result
+state "7. Таблица лидеров" as Leaders
+
+[*] -down-> Nick
+Nick -down-> Home : Продолжить
+Nick -right-> Rooms : Продолжить при /join/{код}
+Home -right-> Leaders : Таблица лидеров
+Leaders -left-> Home : На главную
+Home -down-> Rooms : Играть
+Rooms -left-> Home : На главную
+Rooms -down-> Lobby : Создать комнату /\nВойти по коду
+Lobby -down-> Game : game_started
+Game -down-> Result : match_finished
+Lobby -left-> Home : Покинуть комнату /\nroom_closed
+Game -left-> Home : Покинуть матч
+Result -left-> Home : В главное меню
 @enduml

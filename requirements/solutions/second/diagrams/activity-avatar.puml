@@ -1,24 +1,34 @@
 @startuml
 skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam swimlaneWidth 180
+skinparam ActivityBackgroundColor #F7F2FF
+skinparam ActivityBorderColor #6B4E8A
+skinparam ArrowColor #4A3B63
+
 |Игрок|
 start
-:Выбрать игру с аватаром или включить камеру;
+:Включить камеру\nили отказаться;
 |Клиент|
 if (Доступ к камере получен?) then (да)
- :Выбрать режим webcam;
+  :avatar_mode = webcam;
 else (нет)
- :Выбрать режим avatar;
+  :avatar_mode = avatar;
 endif
-:Отправить join_room с avatar_mode;
+:Отправить join_room\nс avatar_mode;
 |Сервер|
-:Подтвердить состав комнаты;
+:Разослать состав\nс avatar_mode;
+|Соперник|
+:Увидеть режим игрока;
 |Клиент|
-if (Есть медиапоток соперника?) then (да)
- :Показать видео в круге;
+if (Соперник передаёт видео?) then (да)
+  :Обмен offer/answer/ICE;
+  :Показать видео соперника;
 else (нет)
- :Показать аватар;
+  :Показать инициалы соперника;
 endif
 |Игрок|
-:Отметить готовность и играть;
+:Отметить готовность;
+:Играть матч;
 stop
 @enduml

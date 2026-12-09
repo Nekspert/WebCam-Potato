@@ -1,30 +1,35 @@
 @startuml
-!pragma layout smetana
 skinparam shadowing false
-skinparam linetype ortho
-rectangle "WebCam Potato" as Root
-rectangle "Frontend" as Front {
- rectangle "React / SVG\nЭкраны и арена" as UI
- rectangle "REST / WebSocket\nКоманды и события" as API
- rectangle "MediaDevices / WebRTC\nЗахват и передача видео" as RTC
- UI -[hidden]down-> API
- API -[hidden]down-> RTC
+skinparam linetype polyline
+skinparam defaultFontName "Segoe UI"
+skinparam nodesep 55
+skinparam ranksep 75
+skinparam ArrowFontSize 10
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #4A3B63
+  FontColor #1D2735
 }
-rectangle "Backend" as Back {
- rectangle "Presentation\nМаппинг HTTP и WS" as P
- rectangle "Application / Domain\nСценарии, правила и физика" as D
- rectangle "Infrastructure\nХранилища и фоновые задачи" as I
- P -[hidden]down-> D
- D -[hidden]down-> I
+skinparam package {
+  BackgroundColor #F7F2FF
+  BorderColor #6B4E8A
 }
-rectangle "Docker Compose" as Infra {
- rectangle "nginx\nSPA, TLS и прокси" as N
- rectangle "PostgreSQL / Redis\nДанные и лимиты" as S
- rectangle "coturn\nSTUN / TURN" as C
- N -[hidden]down-> S
- S -[hidden]down-> C
+hide stereotype
+left to right direction
+
+rectangle "Frontend · React 19 + Vite 6\n\nЭкраны и навигация (7 экранов)\nAPI-клиенты: REST + WebSocket\nМедиа: MediaDevices + WebRTC\nMock-backend для демо" as Front
+
+package "Docker Compose · серверный стенд" as Compose {
+  rectangle "nginx · web\nSPA + reverse proxy\nTLS / WSS" as N
+  rectangle "Backend · FastAPI · api\n\nPresentation: HTTP v1, WS v1\nApplication: 19 use case'ов, 13 портов\nDomain: Room, Match, физика, события\nInfrastructure: SQLAlchemy, Redis, JWT" as Back
+  rectangle "PostgreSQL 16 · postgres\nplayers · matches\nmatch_players" as DB
+  rectangle "Redis 7 · redis\nrate limiting" as Cache
+  rectangle "coturn · coturn\nSTUN / TURN\nдля WebRTC" as TURN
 }
-Root --> Front
-Root --> Back
-Root --> Infra
+
+Front --> N : HTTPS / WSS
+N --> Back : proxy /api
+Back --> DB : asyncpg
+Back --> Cache : rate limit
+Front ..> TURN : ICE
 @enduml

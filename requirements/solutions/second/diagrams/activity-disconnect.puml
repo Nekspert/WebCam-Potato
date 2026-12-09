@@ -1,30 +1,47 @@
 @startuml
 skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam swimlaneWidth 190
+skinparam ActivityBackgroundColor #F7F2FF
+skinparam ActivityBorderColor #6B4E8A
+skinparam ArrowColor #4A3B63
+
 |Игрок|
 start
-:Потерять связь;
+:Потерять соединение\n(обрыв или закрытие вкладки);
 |Сервер|
-:Обнаружить разрыв и запустить grace;
-:Отправить player_disconnected;
-|Клиент|
-:Показать уведомление;
-|Оставшийся игрок|
-:Ожидать исхода;
-|Сервер|
-if (Получен reconnect в срок?) then (да)
- :Восстановить сокет и отправить match_resumed;
- |Клиент|
- :Показать возобновление;
-else (нет)
- |Сервер|
- if (Есть подключённые игроки?) then (да)
-  :Сохранить результат forfeit;
+:Обнаружить close или idle 15 с;
+if (Остались подключённые\nигроки?) then (нет)
+  :Завершить матч как aborted;
+  :Не сохранять результат;
+  :Удалить комнату;
+  :Закрыть сокеты room_closed;
+  stop
+else (да)
+  :Запустить grace 10 с;
+  :Разослать player_disconnected;
   |Клиент|
-  :Показать результат;
- else (нет)
+  :Показать уведомление\n«ждём переподключения»;
   |Сервер|
-  :Закрыть комнату с aborted;
- endif
+  if (reconnect получен\nв течение 10 с?) then (да)
+    :Зарегистрировать соединение;
+    :Отменить grace;
+    :Разослать match_resumed;
+    |Клиент|
+    :Получить match_resumed;\nвернувшемуся — game_started\nи game_state;
+    |Оставшийся игрок|
+    :Продолжить матч;
+    stop
+  else (нет)
+    :Истечь grace;
+    :Завершить матч как forfeit;
+    :Сохранить результат;
+    :Отправить match_finished;
+    |Клиент|
+    :Показать экран результата;
+    |Оставшийся игрок|
+    :Увидеть результат;
+    stop
+  endif
 endif
-stop
 @enduml
