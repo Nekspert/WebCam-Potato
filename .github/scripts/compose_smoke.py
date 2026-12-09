@@ -1,6 +1,7 @@
 """Exercise the browser's entry point from inside an isolated Compose project."""
 
 import json
+from contextlib import ExitStack
 from time import monotonic
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -37,10 +38,15 @@ def check_match(origin="http://web", *, check_spa=True):
         "postgres": "ok",
         "redis": "ok",
     }, ready
-    host, guest = [
-        api("/auth/guest", {"username": "smoke_" + uuid4().hex[:8]}) for _ in range(2)
-    ]
-    code = api("/rooms", {}, host["token"])["room_code"]
+    def guest():
+        return api("/auth/guest", {"username": "smoke_" + uuid4().hex[:8]})
+
+    host = guest()
+    room = api("/rooms", {}, host["token"])
+    code = room["room_code"]
+    capacity = room["max_players"]
+    assert capacity in (2, 3), room
+    players = [host, *(guest() for _ in range(capacity - 1))]
     if check_spa:
         with urlopen(f"{origin}/join/{code}", timeout=5) as page:
             assert (
@@ -49,24 +55,26 @@ def check_match(origin="http://web", *, check_spa=True):
             )
 
     endpoint = origin.replace("http", "ws", 1) + f"/api/v1/ws/{code}?token="
-    with (
-        connect(endpoint + host["token"], open_timeout=5) as first,
-        connect(endpoint + guest["token"], open_timeout=5) as second,
-    ):
-        for ws in (first, second):
+    with ExitStack() as stack:
+        sockets = [
+            stack.enter_context(connect(endpoint + player["token"], open_timeout=5))
+            for player in players
+        ]
+        for ws in sockets:
             ws.send(
                 json.dumps({"type": "join_room", "data": {"avatar_mode": "avatar"}})
             )
             receive_until(ws, "room_joined")
-        for ws in (first, second):
+        for ws in sockets:
             ws.send(json.dumps({"type": "ready", "data": {}}))
-        receive_until(first, "game_started")
-        receive_until(second, "game_state")
-        second.send(json.dumps({"type": "leave_room", "data": {}}))
-        result = receive_until(first, "match_finished")
-        assert (
-            result["reason"] == "forfeit" and result["winner_id"] == host["player_id"]
-        )
+        for ws in sockets:
+            assert receive_until(ws, "game_started")["geometry"]["players"] == capacity
+            assert len(receive_until(ws, "game_state")["players"]) == capacity
+        sockets[-1].send(json.dumps({"type": "leave_room", "data": {}}))
+        for ws in sockets[:-1]:
+            result = receive_until(ws, "match_finished")
+            assert result["reason"] == "forfeit" and len(result["players"]) == capacity
+            assert result["winner_id"] == host["player_id"]
 
     profile = api("/players/me", token=host["token"])
     assert profile["wins"] == 1 and profile["matches_played"] == 1
@@ -74,7 +82,7 @@ def check_match(origin="http://web", *, check_spa=True):
         item["player_id"] == host["player_id"] for item in api("/leaderboard")["items"]
     )
     print(
-        "PASS: readiness, two guest logins, room, WebSocket match, forfeit result and leaderboard"
+        f"PASS: readiness, {capacity}-player WebSocket match, forfeit and leaderboard"
     )
 
 

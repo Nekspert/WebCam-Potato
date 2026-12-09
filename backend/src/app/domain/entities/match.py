@@ -46,7 +46,7 @@ def _require_aware_utc(now: dt.datetime) -> dt.datetime:
 @dataclass(slots=True)
 class Match:
     """
-    Aggregate root: one authoritative 1v1 match.
+    Aggregate root: one authoritative match.
 
     Rules and behaviour are specified in ``docs/game-rules.md``. Consequences
     (``game_state``, goals, finish) are emitted as domain events from
@@ -188,9 +188,9 @@ class Match:
                 message=f"Can start match only from {MatchState.WAITING.name} state",
                 details={"current_state": self.state.value},
             )
-        if len(self.participants) < rules.max_players:
+        if len(self.participants) < 2:
             raise InvalidRoomStateError(
-                message=f"Cannot start match: need {rules.max_players} players",
+                message="Cannot start match: need at least two players",
                 details={"player_count": len(self.participants)},
             )
 

@@ -23,7 +23,8 @@ services:
       REDISCLI_AUTH: ${REDIS_PASSWORD:-}
     command: ["sh", "-ec", "exec redis-server --save '' --appendonly no --requirepass \"$$REDISCLI_AUTH\""]
     ports:
-      - "127.0.0.1:${LOCAL_REDIS_PORT:-6379}:6379"
+      # 16379 by default: a developer machine often already runs Redis on 6379.
+      - "127.0.0.1:${LOCAL_REDIS_PORT:-16379}:6379"
     networks: [back]
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]

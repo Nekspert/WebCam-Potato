@@ -261,7 +261,7 @@ class GameRulesConfig(Settings):
     model_config = _settings_config("GAME_")
 
     autostart: int = Field(default=3, ge=0)
-    max_players: int = Field(default=3, ge=2)
+    max_players: int = Field(default=3, ge=2, le=3)
     match_duration: int = Field(default=90, ge=1)
     room_existing_timeout: int = Field(default=360, ge=0)
     rooms_per_minute: int = Field(default=5, ge=1)

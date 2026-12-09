@@ -1,0 +1,35 @@
+@startuml
+skinparam shadowing false
+skinparam linetype polyline
+skinparam defaultFontName "Segoe UI"
+skinparam nodesep 55
+skinparam ranksep 75
+skinparam ArrowFontSize 10
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #4A3B63
+  FontColor #1D2735
+}
+skinparam package {
+  BackgroundColor #F7F2FF
+  BorderColor #6B4E8A
+}
+hide stereotype
+left to right direction
+
+rectangle "Frontend · React 19 + Vite 6\n\nЭкраны и навигация (7 экранов)\nAPI-клиенты: REST + WebSocket\nМедиа: MediaDevices + WebRTC\nMock-backend для демо" as Front
+
+package "Docker Compose · серверный стенд" as Compose {
+  rectangle "nginx · web\nSPA + reverse proxy\nTLS / WSS" as N
+  rectangle "Backend · FastAPI · api\n\nPresentation: HTTP v1, WS v1\nApplication: 19 use case'ов, 13 портов\nDomain: Room, Match, физика, события\nInfrastructure: SQLAlchemy, Redis, JWT" as Back
+  rectangle "PostgreSQL 16 · postgres\nplayers · matches\nmatch_players" as DB
+  rectangle "Redis 7 · redis\nrate limiting" as Cache
+  rectangle "coturn · coturn\nSTUN / TURN\nдля WebRTC" as TURN
+}
+
+Front --> N : HTTPS / WSS
+N --> Back : proxy /api
+Back --> DB : asyncpg
+Back --> Cache : rate limit
+Front ..> TURN : ICE
+@enduml

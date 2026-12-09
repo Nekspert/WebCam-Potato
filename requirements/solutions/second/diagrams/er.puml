@@ -1,0 +1,54 @@
+@startuml
+!pragma layout smetana
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam entity {
+  BackgroundColor #F7F2FF
+  BorderColor #6B4E8A
+  FontColor #1D2735
+}
+
+entity players {
+  * id : UUID <<PK>>
+  --
+  username : varchar(20) <<UK>>
+  created_at : timestamptz
+  wins : int
+  losses : int
+}
+
+entity matches {
+  * id : UUID <<PK>>
+  --
+  room_code : varchar(4)
+  started_at : timestamptz
+  finished_at : timestamptz
+  finish_reason : varchar(7)
+  winner_id : UUID <<FK, nullable>>
+}
+
+entity match_players {
+  * id : bigint <<PK>>
+  --
+  match_id : UUID <<FK>>
+  player_id : UUID <<FK>>
+  score : int
+}
+
+players ||--o{ match_players : участвует
+matches ||--|{ match_players : содержит
+players |o--o{ matches : побеждает
+
+note right of match_players
+  UNIQUE(match_id, player_id)
+  исключает повтор участника.
+  score — пропущенные голы:
+  меньше — лучше.
+end note
+
+note right of matches
+  finish_reason IN ('timer', 'forfeit')
+  forfeit ⇒ winner_id NOT NULL
+  aborted не сохраняется
+end note
+@enduml

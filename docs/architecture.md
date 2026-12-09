@@ -22,6 +22,7 @@ webcam-potato/
 │
 ├── docker-compose.yml            # локальный режим (§14.3)
 ├── docker-compose.prod.yml       # overlay прод-режима (§14.4)
+├── docker-compose.camera.yml     # HTTPS-overlay для камер в LAN
 ├── docker-compose.override.yml   # локальные удобства, не в Git (§14.1)
 ├── .gitignore
 └── README.md
@@ -1242,6 +1243,7 @@ token → WebSocket / REST
 ```text
 docker-compose.yml                 # базовый, локальный режим (APP_ENV=local)
 docker-compose.prod.yml            # overlay поверх базового, прод (APP_ENV=prod)
+docker-compose.camera.yml          # HTTPS-overlay для камер в локальной сети
 docker-compose.override.yml        # локальные авто-удобства, НЕ коммитится (.gitignore)
 
 backend/Dockerfile                 # ровно один Dockerfile на пакет
@@ -1306,7 +1308,7 @@ build:
 |---|---|
 | сервисы `web`, `api`, `postgres`, `redis`, `coturn` | §1; пять сервисов MVP |
 | `env_file: ./backend/.env.local` + `APP_ENV=local` | локальные значения одним файлом (§14.2) |
-| опубликованные `8000`, `5432`, `6379` | отладка с хоста; в проде наружу не выходят |
+| опубликованные `8000`, `5432`, `16379` | отладка с хоста; Redis публикуется на 16379, чтобы не конфликтовать с локальным Redis на 6379; в проде наружу не выходят |
 | `coturn`: опубликованные `3478`/`5349` TCP+UDP и relay UDP-диапазон (`49160-49200`) | клиенты подключаются к TURN напрямую; nginx — HTTP-прокси, TURN он не проксирует. Альтернатива для Linux-VPS — `network_mode: host` |
 | `healthcheck` у `api` на `/health/ready` | contract §1.1: процесс может быть жив и при этом не готов |
 | `depends_on: {condition: service_healthy}` | API и web стартуют только после готовности БД, а не после старта процесса |
