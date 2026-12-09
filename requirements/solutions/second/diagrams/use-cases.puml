@@ -1,0 +1,32 @@
+@startuml
+!pragma layout smetana
+left to right direction
+skinparam shadowing false
+actor "Игрок" as Player
+actor "Хозяин комнаты" as Host
+Host --|> Player
+rectangle "WebCam Potato" {
+ usecase "Войти по нику" as Login
+ usecase "Создать комнату" as Create
+ usecase "Войти по коду" as Join
+ usecase "Выйти из комнаты" as Leave
+ usecase "Закрыть комнату (API)" as Close
+ usecase "Отметить готовность" as Ready
+ usecase "Включить веб-камеру" as Camera
+ usecase "Сыграть матч" as Play
+ usecase "Переподключиться (WS API)" as Reconnect
+ usecase "Посмотреть результат" as Result
+ usecase "Открыть таблицу лидеров" as Leaders
+}
+Player -- Login
+Host -- Create
+Player -- Join
+Player -- Leave
+Host -- Close
+Player -- Ready
+Player -- Camera
+Player -- Play
+Player -- Reconnect
+Player -- Result
+Player -- Leaders
+@enduml

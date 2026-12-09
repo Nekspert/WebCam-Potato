@@ -1,0 +1,30 @@
+@startuml
+!pragma layout smetana
+skinparam shadowing false
+entity players {
+  * id : UUID <<PK>>
+  --
+  username : varchar <<UK>>
+  created_at : timestamp
+  wins : int
+  losses : int
+}
+entity matches {
+  * id : UUID <<PK>>
+  --
+  room_code : varchar
+  started_at : timestamp
+  finished_at : timestamp
+  finish_reason : varchar
+  winner_id : UUID <<FK, nullable>>
+}
+entity match_players {
+  * match_id : UUID <<PK, FK>>
+  * player_id : UUID <<PK, FK>>
+  --
+  score : int
+}
+players |o--o{ matches : победитель
+players ||--o{ match_players : игрок
+matches ||--|{ match_players : участники
+@enduml

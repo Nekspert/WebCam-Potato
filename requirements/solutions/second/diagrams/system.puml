@@ -1,0 +1,30 @@
+@startuml
+!pragma layout smetana
+skinparam shadowing false
+skinparam linetype ortho
+rectangle "WebCam Potato" as Root
+rectangle "Frontend" as Front {
+ rectangle "React / SVG\nЭкраны и арена" as UI
+ rectangle "REST / WebSocket\nКоманды и события" as API
+ rectangle "MediaDevices / WebRTC\nЗахват и передача видео" as RTC
+ UI -[hidden]down-> API
+ API -[hidden]down-> RTC
+}
+rectangle "Backend" as Back {
+ rectangle "Presentation\nМаппинг HTTP и WS" as P
+ rectangle "Application / Domain\nСценарии, правила и физика" as D
+ rectangle "Infrastructure\nХранилища и фоновые задачи" as I
+ P -[hidden]down-> D
+ D -[hidden]down-> I
+}
+rectangle "Docker Compose" as Infra {
+ rectangle "nginx\nSPA, TLS и прокси" as N
+ rectangle "PostgreSQL / Redis\nДанные и лимиты" as S
+ rectangle "coturn\nSTUN / TURN" as C
+ N -[hidden]down-> S
+ S -[hidden]down-> C
+}
+Root --> Front
+Root --> Back
+Root --> Infra
+@enduml

@@ -1,0 +1,25 @@
+@startuml
+!pragma layout smetana
+skinparam shadowing false
+skinparam linetype polyline
+[*] --> Nick
+state "Вход по нику" as Nick
+state "Главная" as Home
+state "Создать / войти" as Rooms
+state "Лобби" as Lobby
+state "Матч" as Game
+state "Результат" as Result
+state "Таблица лидеров" as Leaders
+Nick --> Home : Вход
+Nick --> Rooms : Вход по /join/{код}
+Home --> Rooms : Играть
+Rooms --> Home : На главную
+Rooms --> Lobby : Создание или вход
+Lobby --> Game : game_started
+Lobby --> Home : Выход / room_closed
+Game --> Result : match_finished
+Game --> Home : Выход / room_closed
+Result --> Home : В главное меню
+Home --> Leaders : Таблица лидеров
+Leaders --> Home : На главную
+@enduml
