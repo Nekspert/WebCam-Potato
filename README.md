@@ -1,6 +1,6 @@
 # WebCam Potato
 
-Two players use webcam-powered cursors to hit a shared potato. The browser sends input over WebSocket, FastAPI runs the match, and WebRTC carries the camera streams. (Два игрока отбивают картошку курсорами с веб-камерой. Сервер ведёт матч, а WebRTC передаёт видео.)
+Two or three players use webcam-powered cursors to hit a shared potato. The browser sends input over WebSocket, FastAPI runs the match, and WebRTC carries the camera streams. (Два игрока отбивают картошку курсорами с веб-камерой. Сервер ведёт матч, а WebRTC передаёт видео.)
 
 ## Windows: сыграть вдвоём через Wi-Fi телефона
 
@@ -22,6 +22,8 @@ Two players use webcam-powered cursors to hit a shared potato. The browser sends
 **Если друг не видит сайт**, добавьте `/health/ready` к адресу (например, `http://172.20.10.13:5174/health/ready`). Если `postgres` и `redis` показывают `ok` на хосте, проверьте тот же адрес со второго ПК. Если он открывается только на хосте, проверьте разрешение на входящие TCP-подключения для Docker Desktop в брандмауэре Windows и возможность связи между устройствами в точке доступа телефона.
 
 **После игры** выполните на хосте `docker compose --env-file backend/.env.local stop`. Для следующего запуска повторите шаг 3 с текущим IPv4.
+
+По умолчанию комната рассчитана на троих. Для запуска вдвоём добавьте GAME_MAX_PLAYERS=2 в backend/.env.local до запуска API.
 
 ## Быстрый старт для двоих — одна HTTPS-ссылка
 
@@ -132,7 +134,7 @@ services:
 
 ```sh
 docker compose --env-file backend/.env.local -f docker-compose.yml build api web
-docker compose --env-file backend/.env.local -f docker-compose.yml run --rm --no-deps --user 0:0 -v "./backend/certs:/app/certs" api sh -ec 'python scripts/generate_keys.py && chown 10001 /app/certs/jwt_private.pem'
+docker compose --env-file backend/.env.local -f docker-compose.yml run --rm --no-deps --user 0:0 -v "./backend/certs:/keys:rw" api sh -ec 'JWT_KEYS_DIR=/keys python scripts/generate_keys.py && chown 10001 /keys/jwt_private.pem'
 ```
 
 Запустите или обновите существующий стек на ПК A.
@@ -207,7 +209,7 @@ Use Docker with Linux containers and Compose 2.24.4 or newer. From the repositor
 
 ```sh
 docker compose --env-file backend/.env.local build api web
-docker compose --env-file backend/.env.local run --rm --no-deps --user 0:0 -v "./backend/certs:/app/certs" api sh -ec 'python scripts/generate_keys.py && chown 10001 /app/certs/jwt_private.pem'
+docker compose --env-file backend/.env.local run --rm --no-deps --user 0:0 -v "./backend/certs:/keys:rw" api sh -ec 'JWT_KEYS_DIR=/keys python scripts/generate_keys.py && chown 10001 /keys/jwt_private.pem'
 docker compose --env-file backend/.env.local up -d --wait
 ```
 

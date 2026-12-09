@@ -9,11 +9,11 @@ npm install
 npm run dev
 ```
 
-The local example uses `VITE_USE_MOCKS=true`. Use “Добавить демо-соперника” in the lobby to walk through a full match without a backend.
+The local example uses `VITE_USE_MOCKS=true`. Add two demo players with “Добавить демо-игрока” in the lobby to walk through a full match without a backend.
 
-## Check the two-player flow
+## Check the two- or three-player flow
 
-In mock mode, use “Добавить демо-соперника” and then “Готовность демо-соперника” to start a simulated match in one browser. The mock keeps rooms in that page's memory, so a second browser cannot join it. A real two-browser match requires the shared backend; the current backend composition root still raises `NotImplementedError` until production adapters are wired. Once that is implemented, set `VITE_USE_MOCKS=false`, run the backend on port `8000`, and start the frontend with `npm run dev`. Open `http://localhost:5173` in both browsers, create a room in one, copy the room code, join with that code in the other, and mark both players ready. `localhost` permits camera access in both browsers.
+In mock mode, add two demo opponents and mark them and yourself ready. For a real match, set VITE_USE_MOCKS=false, start the shared backend on port 8000, and run npm run dev. Open localhost:5173 in two or three browsers according to GAME_MAX_PLAYERS. Create a room, join by its code, and mark every player ready.
 
 ## Connect to the backend
 
