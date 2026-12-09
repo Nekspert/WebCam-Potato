@@ -203,6 +203,17 @@ services:
 
 Снова выполните `docker compose --env-file backend/.env.local -f docker-compose.yml -f docker-compose.lan.local up -d --wait` на ПК A. На обоих ПК откройте `https://192.168.1.10:5173/` без предупреждения о сертификате. На экране комнаты нажмите **«Включить веб-камеру»** и разрешите доступ **до** создания комнаты или входа в неё. Если матч работает, а видео соперника не появляется, проверьте разрешение камеры у обоих игроков и возможность прямого WebRTC-соединения в сети телефона. [Камеры и WebRTC в LAN](docs/api-contract.md#195-пошагово-игра-вдвоём-по-wi-fi-и-в-интернете)
 
+## Frontend dev server (прототип без Docker)
+
+The React prototype can run without the backend: by default it uses the mock backend package and covers the full screen flow. From the repository root, install the frontend dependencies once and start Vite:
+
+```sh
+npm --prefix frontend ci
+npm run dev
+```
+
+`npm run dev` is a root-level proxy for `frontend/`, so both `npm run dev` here and `cd frontend && npm run dev` start the same Vite server on [localhost:5173](http://localhost:5173). To call the real API instead of mocks, create `frontend/.env.local` from `frontend/.env.local.example`, set `VITE_USE_MOCKS=false`, and start the backend from the section below. (Корневой `npm run dev` запускает тот же Vite-сервер, что и команда из каталога `frontend/`.)
+
 ## Run locally (локальный запуск)
 
 Use Docker with Linux containers and Compose 2.24.4 or newer. From the repository root, copy `backend/.env.local.example` to `backend/.env.local` on first setup. The template's origin matches the default web port, 5173. (При первой установке скопируйте шаблон. Существующий файл с настройками можно использовать повторно.)
@@ -222,7 +233,7 @@ Open [the game](http://localhost:5173) in two browser profiles, use different ni
 | SPA, REST and room WebSocket | `http://localhost:5173`, `/api/v1/…`, `/api/v1/ws/{code}` |
 | PostgreSQL and Redis readiness through nginx | [localhost:5173/health/ready](http://localhost:5173/health/ready) |
 | Interactive API documentation | [localhost:8000/docs](http://localhost:8000/docs) |
-| Host-side development database and Redis | `127.0.0.1:5432`, `127.0.0.1:6379` |
+| Host-side development database and Redis | `127.0.0.1:5432`, `127.0.0.1:16379` |
 
 The API applies `alembic upgrade head` at startup, then starts one Uvicorn worker. Match loops and socket connections belong to that process. PostgreSQL keeps results in the `pgdata` volume. Use `docker compose down` to stop the stack and preserve those results. (Миграции применяются перед стартом API. Один worker обслуживает активные комнаты, а PostgreSQL хранит результаты между перезапусками.)
 
