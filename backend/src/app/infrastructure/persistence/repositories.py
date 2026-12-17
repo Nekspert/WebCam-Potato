@@ -6,11 +6,16 @@ from asyncpg import (  # type: ignore[import-untyped]
     InsufficientResourcesError,
     PostgresConnectionError,
 )
-from sqlalchemy import RowMapping, func, select, update
+from sqlalchemy import RowMapping, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+)
 
 from app.application.dto.read_models import (
     LeaderboardEntry,
@@ -27,6 +32,7 @@ from .models import match_players, matches, players
 
 class _PostgresRepository:
     def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
         self._sessions = async_sessionmaker(engine, expire_on_commit=False)
 
     @asynccontextmanager
@@ -34,6 +40,35 @@ class _PostgresRepository:
         try:
             async with self._sessions.begin() as session:
                 yield session
+        except (
+            OSError,
+            PoolTimeout,
+            PostgresConnectionError,
+            CannotConnectNowError,
+            InsufficientResourcesError,
+            InterfaceError,
+            OperationalError,
+        ) as exc:
+            raise ServiceUnavailableError("PostgreSQL is unavailable") from exc
+        except DBAPIError as exc:
+            if not exc.connection_invalidated:
+                raise
+            raise ServiceUnavailableError("PostgreSQL connection was lost") from exc
+
+    @asynccontextmanager
+    async def _read_connection(self) -> AsyncIterator[AsyncConnection]:
+        """Single-statement read on an autocommit connection.
+
+        Read endpoints run under 100-way concurrency; skipping BEGIN/COMMIT
+        saves two network round-trips per request. Writes still use
+        ``_session`` inside a real transaction.
+        """
+        try:
+            async with self._engine.connect() as connection:
+                connection = await connection.execution_options(
+                    isolation_level="AUTOCOMMIT"
+                )
+                yield connection
         except (
             OSError,
             PoolTimeout,
@@ -57,6 +92,19 @@ _matches_played = (
     .scalar_subquery()
 )
 _player_query = select(players, _matches_played.label("matches_played"))
+
+_player_by_id_sql = text(
+    "SELECT id::text AS id, username, wins, losses, created_at, "
+    "(SELECT count(*) FROM match_players "
+    " WHERE match_players.player_id = players.id) AS matches_played "
+    "FROM players WHERE id = CAST(:player_id AS uuid)"
+)
+_leaderboard_top_sql = text(
+    "SELECT id::text AS id, username, wins, losses, "
+    "(SELECT count(*) FROM players) AS total "
+    "FROM players "
+    "ORDER BY wins DESC, losses, created_at, id LIMIT :limit"
+)
 
 
 def _player_record(row: RowMapping) -> PlayerRecord:
@@ -86,9 +134,9 @@ class PostgresPlayerRepository(_PostgresRepository):
             return _player_record(result.mappings().one()), created_id is not None
 
     async def find_by_id(self, player_id: PlayerId) -> PlayerRecord | None:
-        async with self._session() as session:
-            result = await session.execute(
-                _player_query.where(players.c.id == player_id.value)
+        async with self._read_connection() as connection:
+            result = await connection.execute(
+                _player_by_id_sql, {"player_id": player_id.value}
             )
             row = result.mappings().one_or_none()
             return _player_record(row) if row is not None else None
@@ -147,20 +195,8 @@ class PostgresLeaderboardRepository(_PostgresRepository):
     async def top(self, *, limit: int) -> LeaderboardPage:
         if limit < 1:
             raise ValueError("Leaderboard limit must be positive")
-        total = (
-            select(func.count()).select_from(players).correlate(None).scalar_subquery()
-        )
-        async with self._session() as session:
-            result = await session.execute(
-                select(players, total.label("total"))
-                .order_by(
-                    players.c.wins.desc(),
-                    players.c.losses,
-                    players.c.created_at,
-                    players.c.id,
-                )
-                .limit(limit)
-            )
+        async with self._read_connection() as connection:
+            result = await connection.execute(_leaderboard_top_sql, {"limit": limit})
             rows = result.mappings().all()
             return LeaderboardPage(
                 items=[

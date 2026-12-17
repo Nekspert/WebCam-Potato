@@ -57,9 +57,16 @@ class DependencyHealth:
     """Share the process connection pools between all use cases and probes."""
 
     def __init__(self, database_url: str, redis_url: str) -> None:
+        # Small bounded pool with a little burst headroom: one API process is
+        # event-loop bound, and Postgres defaults max_connections to 100.
+        # pre_ping is off because it adds a second round-trip to every request;
+        # readiness probes and repository error mapping cover stale connections.
         self.engine = create_async_engine(
             database_url,
-            pool_pre_ping=True,
+            pool_size=20,
+            max_overflow=10,
+            pool_pre_ping=False,
+            pool_recycle=1800,
             hide_parameters=True,
             connect_args={"timeout": 3},
         )
