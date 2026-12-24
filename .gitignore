@@ -1,0 +1,55 @@
+# ── Secrets and per-machine environment ─────────────────────────────────────
+# Two modes, two files per package (contract §9): .env.local and .env.prod are
+# gitignored, only the *.example templates are tracked.
+.env
+.env.*
+!.env.example
+!**/.env.example
+!**/.env.local.example
+!**/.env.prod.example
+*.local
+
+.DS_Store
+
+# ── Python ──────────────────────────────────────────────────────────────────
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+pytest-of-user/
+
+# ── Node / frontend ─────────────────────────────────────────────────────────
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# ── Local compose overrides ─────────────────────────────────────────────────
+docker-compose.override.yml
+
+# ── TURN TLS certificates (Let's Encrypt / mkcert) ──────────────────────────
+infrastructure/coturn/certs/
+
+# ── Playwright / test artefacts ─────────────────────────────────────────────
+playwright-report/
+test-results/
+
+# PyCharm
+.idea
+
+# Visual Studio Code
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+!.vscode/*.code-snippets
+!*.code-workspace
+
+# Built Visual Studio Code Extensions
+*.vsix

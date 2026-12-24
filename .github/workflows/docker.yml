@@ -1,0 +1,47 @@
+name: Test and build
+
+on:
+  push:
+    branches: [master, dev, backend]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    uses: ./.github/workflows/backend-ci.yml
+  frontend:
+    uses: ./.github/workflows/frontend-ci.yml
+  compose:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        players: [2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate local Compose
+        run: |
+          cp backend/.env.local.example backend/.env.local
+          printf '\nGAME_MAX_PLAYERS=%s\n' '${{ matrix.players }}' >> backend/.env.local
+          docker compose config --quiet
+      - name: Validate production overlay
+        env:
+          BACKEND_ENV_FILE: ./backend/.env.prod.example
+          POSTGRES_PASSWORD: ci-validation
+          REDIS_PASSWORD: ci-validation
+          TURN_STATIC_AUTH_SECRET: ci-validation
+          TURN_EXTERNAL_IP: 192.0.2.1
+          TURN_TLS_DIR: ./infrastructure/certs
+          WEB_TLS_DIR: ./infrastructure/certs
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+      - name: Build and start local stack
+        run: |
+          docker compose build api web
+          docker compose run --rm --no-deps --user 0:0 -v "$PWD/backend/certs:/keys:rw" api sh -ec 'JWT_KEYS_DIR=/keys python scripts/generate_keys.py && chown 10001 /keys/jwt_private.pem'
+          docker compose up --wait --wait-timeout 120
+      - name: Check HTTP and WebSocket through nginx
+        run: docker compose exec -T api python - < .github/scripts/compose_smoke.py
+      - if: always()
+        run: docker compose down --volumes

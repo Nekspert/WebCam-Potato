@@ -1,0 +1,60 @@
+x-service-defaults: &production
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *production
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Provide the production PostgreSQL password}
+    ports: !reset []
+
+  redis:
+    <<: *production
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?Provide the production Redis password}
+    ports: !reset []
+
+  api:
+    <<: *production
+    env_file: !override
+      - ${BACKEND_ENV_FILE:-./backend/.env.prod}
+    environment:
+      APP_ENV: prod
+      DEBUG: "false"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Provide the production PostgreSQL password}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Provide the production Redis password}
+      TURN_ENABLED: "true"
+      TURN_STATIC_AUTH_SECRET: ${TURN_STATIC_AUTH_SECRET:?Provide the coturn shared secret}
+    ports: !reset []
+    mem_limit: 512m
+    mem_reservation: 128m
+
+  web:
+    <<: *production
+    build:
+      args:
+        BUILD_MODE: prod
+    volumes:
+      - ./infrastructure/nginx/https.conf:/etc/nginx/game-tls/https.conf:ro
+      - ${WEB_TLS_DIR:?Provide the SPA TLS certificate directory}:/etc/nginx/game-certs:ro
+    ports: !override
+      - "80:80"
+      - "443:443"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--no-check-certificate", "-O", "/dev/null", "https://127.0.0.1/"]
+
+  coturn:
+    <<: *production
+    environment:
+      TURN_ENABLED: "true"
+      TURN_TLS_REQUIRED: "true"
+      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:?Provide the public IP advertised by relay candidates}
+      TURN_STATIC_AUTH_SECRET: ${TURN_STATIC_AUTH_SECRET:?Provide the coturn shared secret}
+    volumes:
+      - ${TURN_TLS_DIR:?Provide the TURN TLS certificate directory}:/etc/coturn/certs:ro
+      - ./infrastructure/coturn/public-peers.conf:/etc/coturn/public-peers.conf:ro

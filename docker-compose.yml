@@ -1,0 +1,135 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-webcam_potato}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${LOCAL_POSTGRES_PORT:-5432}:5432"
+    networks: [back]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: "no"
+
+  redis:
+    image: redis:7-alpine
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-}
+    command: ["sh", "-ec", "exec redis-server --save '' --appendonly no --requirepass \"$$REDISCLI_AUTH\""]
+    ports:
+      # 16379 by default: a developer machine often already runs Redis on 6379.
+      - "127.0.0.1:${LOCAL_REDIS_PORT:-16379}:6379"
+    networks: [back]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: "no"
+
+  api:
+    build: ./backend
+    init: true
+    env_file: ${BACKEND_ENV_FILE:-./backend/.env.local}
+    environment:
+      APP_ENV: local
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-webcam_potato}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      TURN_STATIC_AUTH_SECRET: ${TURN_STATIC_AUTH_SECRET:-}
+      JWT_KEYS_DIR: /app/certs
+      RUN_HOST: 0.0.0.0
+      RUN_PORT: "8000"
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - ${JWT_KEY_DIR:-./backend/certs}:/app/certs:ro
+    ports:
+      - "127.0.0.1:${LOCAL_API_PORT:-8000}:8000"
+    networks: [edge, back]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    restart: "no"
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        # Vite reserves "local" for .env.local. Use its standard development mode.
+        BUILD_MODE: development
+        VITE_USE_MOCKS: "false"
+        VITE_API_BASE: ""
+        VITE_WS_BASE: ""
+        VITE_TURN_FALLBACK_ENABLED: "false"
+    ports:
+      - "${LOCAL_WEB_BIND:-127.0.0.1}:${LOCAL_WEB_PORT:-5173}:80"
+    networks: [edge]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: "no"
+
+  coturn:
+    image: coturn/coturn:4.7.0
+    environment:
+      TURN_ENABLED: ${TURN_ENABLED:-false}
+      TURN_STATIC_AUTH_SECRET: ${TURN_STATIC_AUTH_SECRET:-}
+      TURN_EXTERNAL_IP: ${TURN_EXTERNAL_IP:-}
+      TURN_TLS_REQUIRED: "false"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        conf=/tmp/turnserver.conf
+        cp /etc/coturn/turnserver.conf "$$conf"
+        if [ -f /etc/coturn/public-peers.conf ]; then
+          cat /etc/coturn/public-peers.conf >> "$$conf"
+        fi
+        if [ "$$TURN_ENABLED" = true ]; then
+          : "$${TURN_STATIC_AUTH_SECRET:?TURN requires a shared secret}"
+          printf 'static-auth-secret=%s\n' "$$TURN_STATIC_AUTH_SECRET" >> "$$conf"
+          if [ -n "$$TURN_EXTERNAL_IP" ]; then
+            printf 'external-ip=%s\n' "$$TURN_EXTERNAL_IP" >> "$$conf"
+          fi
+          if [ "$$TURN_TLS_REQUIRED" = true ] || [ -f /etc/coturn/certs/privkey.pem ]; then
+            test -r /etc/coturn/certs/fullchain.pem && test -r /etc/coturn/certs/privkey.pem || exit 1
+            printf 'cert=/etc/coturn/certs/fullchain.pem\npkey=/etc/coturn/certs/privkey.pem\n' >> "$$conf"
+          else
+            printf 'no-tls\nno-dtls\n' >> "$$conf"
+          fi
+        else
+          printf 'stun-only\nno-tls\nno-dtls\n' >> "$$conf"
+        fi
+        exec turnserver -c "$$conf"
+    volumes:
+      - ./infrastructure/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - ${TURN_TLS_DIR:-./infrastructure/coturn/certs}:/etc/coturn/certs:ro
+    tmpfs:
+      - /tmp:mode=1777
+    ports:
+      - "3478:3478/tcp"
+      - "3478:3478/udp"
+      - "5349:5349/tcp"
+      - "5349:5349/udp"
+      - "49160-49200:49160-49200/udp"
+    networks: [edge]
+    restart: "no"
+
+volumes:
+  pgdata:
+
+networks:
+  edge:
+  back:
+    internal: true

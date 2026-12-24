@@ -1,0 +1,13 @@
+.venv
+.idea
+__pycache__/
+*.pyc
+
+.env
+.env.*
+!.env.local.example
+!.env.prod.example
+
+certs/*
+!certs/.gitkeep
+pytest-of-*/

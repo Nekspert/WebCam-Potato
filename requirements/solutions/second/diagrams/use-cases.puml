@@ -1,0 +1,59 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName "Segoe UI"
+skinparam usecase {
+  BackgroundColor #F7F2FF
+  BorderColor #6B4E8A
+  FontColor #1D2735
+}
+skinparam actor {
+  BorderColor #1D2735
+  FontColor #1D2735
+}
+hide stereotype
+
+actor "Игрок" as Player
+actor "Хозяин комнаты" as Host
+Host --|> Player
+
+rectangle "WebCam Potato" {
+  usecase "Войти по нику" as Login
+  usecase "Создать комнату" as Create
+  usecase "Войти по коду" as Join
+  usecase "Выйти из комнаты" as Leave
+  usecase "Закрыть комнату" as Close
+  usecase "Отметить готовность" as Ready
+  usecase "Включить веб-камеру" as Camera
+  usecase "Сыграть матч" as Play
+  usecase "Посмотреть результат" as Result
+  usecase "Открыть таблицу лидеров" as Leaders
+}
+
+Player -- Login
+Host -- Create
+Player -- Join
+Player -- Leave
+Host -- Close
+Player -- Ready
+Player -- Camera
+Player -- Play
+Player -- Result
+Player -- Leaders
+
+note right of Join
+  Повторный вход в идущий матч после обрыва
+  выполняется кадром reconnect в grace-окне.
+  Отдельного действия в интерфейсе нет.
+end note
+
+note right of Close
+  Доступно через DELETE /api/v1/rooms/{code};
+  отдельной кнопки в текущем интерфейсе нет.
+end note
+
+note right of Camera
+  Камера опциональна: без неё
+  матч идёт в режиме аватара.
+end note
+@enduml
